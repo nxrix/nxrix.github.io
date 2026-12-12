@@ -1,1 +1,2216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#050507">
+<title>Photons | nxrix</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:rgba(30,30,34,.74);--line:rgba(255,255,255,.09);--txt:#f5f5f7;--dim:#9a9aa2;--acc:#7c6cff;--r:12px;--fld:rgba(255,255,255,.07)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#050507;color:var(--txt);font:12.5px/1.35 "Inter",-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+svg{display:block;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#ico{position:fixed;width:0;height:0;pointer-events:none}
+.glass{background:var(--bg);-webkit-backdrop-filter:blur(8px) saturate(180%);backdrop-filter:blur(8px) saturate(180%);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 28px rgba(0,0,0,.38)}
 
+#top{position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;right:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;pointer-events:none;z-index:5}
+#top>*{pointer-events:auto}
+.pill{display:flex;align-items:center;gap:3px;padding:3px;height:36px;min-width:0}
+.pill .b,#modeSeg button{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:none}
+.pill .b svg,#modeSeg svg{width:17px;height:17px}
+.pill .b:hover,.tb:hover,#modeSeg button:hover{background:rgba(255,255,255,.08)}
+#title{color:var(--dim);padding:0 8px 0 3px;max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg{display:flex;background:var(--fld);border-radius:9px;padding:2px;gap:2px}
+.seg button{padding:4px 10px;border-radius:7px;color:var(--dim);font-weight:500;flex:1;white-space:nowrap}
+.seg button.on,#modeSeg button.on{background:rgba(255,255,255,.17);color:var(--txt);box-shadow:0 1px 3px rgba(0,0,0,.3)}
+#modeSeg button{color:var(--dim)}
+
+.pop{position:fixed;z-index:9;padding:4px;min-width:172px;display:none}
+.pop.open{display:block}
+.pop button{display:block;width:100%;text-align:left;padding:6px 10px;border-radius:7px}
+.pop button:hover{background:var(--acc)}
+.pop hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+#menu{left:8px;top:calc(max(8px,env(safe-area-inset-top)) + 42px)}
+#addMenu{right:8px;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 48px);width:min(216px,calc(100% - 16px))}
+#addMenu h6{margin:6px 10px 3px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);font-weight:600}
+#addMenu .g{display:grid;grid-template-columns:1fr 1fr}
+
+#tools{position:fixed;right:8px;bottom:max(8px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:1px;padding:3px;max-width:calc(100% - 16px);z-index:5}
+.tb{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;color:var(--dim);flex:none}
+.tb svg{width:17px;height:17px}
+.tb.on{background:var(--acc);color:#fff}
+#tools hr{width:0;height:18px;border:0;border-left:1px solid var(--line);margin:auto 2px;flex:none}
+
+#panel{position:fixed;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 42px);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 48px);width:min(272px,calc(100% - 16px));z-index:4;display:flex;flex-direction:column;overflow:hidden}
+#panel.closed{display:none}
+#tabs{padding:6px 6px 2px}
+#pbody{overflow-y:auto;overflow-x:hidden;padding:2px 10px 12px;touch-action:pan-y;flex:1}
+.tab{display:none}
+.tab.on{display:block}
+h5{margin:12px 0 4px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);font-weight:600}
+.row{margin:6px 0}
+.row.inl{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rl{display:block;color:var(--dim);margin-bottom:2px}
+.rs{display:flex;align-items:center;gap:6px}
+input,select{font:inherit;color:var(--txt);touch-action:manipulation}
+input[type=range]{accent-color:var(--acc);height:18px;touch-action:pan-y}
+.rs input[type=range]{flex:1;min-width:0;margin:0}
+input[type=checkbox]{margin:0;flex:none;accent-color:var(--acc);cursor:pointer}
+input[type=text],input[type=number],select{width:100%;background:var(--fld);border:2px solid transparent;border-radius:7px;padding:4px 6px;outline:none;user-select:auto;-webkit-user-select:auto}
+input[type=number]{-moz-appearance:textfield;appearance:textfield;font-variant-numeric:tabular-nums}
+input[type=number]::-webkit-inner-spin-button{display:none}
+input.num{width:68px;flex:none;text-align:right;padding:1px 5px}
+input:focus,select:focus{border-color:var(--acc)}
+select option{background:#2c2c2e}
+input[type=color]{width:38px;height:24px;border:0;background:none;padding:0;cursor:pointer}
+.xf{display:grid;grid-template-columns:20px 1fr 1fr 1fr;gap:3px;align-items:center;margin:4px 0}
+.xf input{padding:3px 2px;text-align:center;min-width:0}
+.xl{color:var(--dim);font-size:11px}
+.hint{color:var(--dim);margin:10px 2px;font-size:11.5px}
+.ol{padding:4px 6px;border-radius:7px;display:flex;align-items:center;gap:5px;cursor:pointer}
+.ol:hover{background:rgba(255,255,255,.06)}
+.ol.on{background:color-mix(in srgb,var(--acc) 35%,transparent)}
+.ol span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ol small{color:var(--dim);flex:none;font-size:11px}
+.ol .ib{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--dim);flex:none}
+.ol .ib svg{width:13px;height:13px}
+.ol .ib:hover{background:rgba(255,255,255,.14);color:var(--txt)}
+.ol .ib.d:hover{color:#ff453a}
+
+#hud{position:fixed;left:10px;bottom:max(10px,env(safe-area-inset-bottom));color:var(--dim);font-variant-numeric:tabular-nums;z-index:3;pointer-events:none}
+#rbar{position:fixed;right:8px;bottom:max(8px,env(safe-area-inset-bottom));display:none;align-items:center;padding:3px 4px 3px 10px;height:42px;max-width:calc(100% - 16px);z-index:5}
+#rbar .ex{display:flex;align-items:center;gap:6px;color:var(--dim);min-width:0}
+#rbar .ex input[type=range]{width:clamp(100px,28vw,170px);margin:0}
+#rbar .num{height:32px}
+body[data-mode=render] #rbar{display:flex}
+body[data-mode=render] :is(#tools,#panel){display:none}
+#toast{position:fixed;left:50%;top:54px;transform:translate(-50%,-8px);padding:7px 14px;opacity:0;transition:.22s;pointer-events:none;z-index:20}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media(max-width:680px),(max-aspect-ratio:1/1){
+  #panel{top:auto;height:clamp(210px,38vh,430px)}
+  #hud{left:10px;bottom:auto;top:calc(max(8px,env(safe-area-inset-top)) + 42px)}
+}
+@media(max-width:440px){
+  #tools{left:8px;right:8px;justify-content:space-between;gap:0}
+  .tb{flex:1;min-width:0;width:auto}
+  #tools hr{margin:auto 1px}
+}
+</style>
+</head>
+<body data-mode="preview">
+<svg id="ico" aria-hidden="true">
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24"><path d="M6 5l12 7-5.5 1.5L10.5 19z"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><rect x="4" y="10" width="10" height="10" rx="1.5"/><path d="M14 10l6-6M15 4h5v5"/></symbol>
+  <symbol id="i-snap" viewBox="0 0 24 24"><path d="M6 5v8a6 6 0 0 0 12 0V5h-4v8a2 2 0 0 1-4 0V5zM6 9h4M14 9h4"/></symbol>
+  <symbol id="i-global" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-local" viewBox="0 0 24 24"><path d="M10 12H18M15.9 13.5L18 12L15.9 10.5M10 12L6 5.1M8.4 6.2L6 5.1L5.8 7.7M10 12L6 18.9M5.8 16.3L6 18.9L8.4 17.8"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-dup" viewBox="0 0 24 24"><rect x="10" y="10" width="11" height="11" rx="2"/><path d="M6 16H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+</svg>
+
+<canvas id="view"></canvas>
+
+<div id="top">
+  <div class="glass pill">
+    <button class="b" id="btnFile" title="File"><svg><use href="#i-file"/></svg></button>
+    <span id="title">Untitled</span>
+  </div>
+  <div class="glass pill" id="modeSeg">
+    <button data-m="preview" class="on" title="Preview"><svg><use href="#i-eye"/></svg></button>
+    <button data-m="render" title="Render"><svg><use href="#i-cam"/></svg></button>
+  </div>
+</div>
+
+<div id="menu" class="glass pop">
+  <button data-a="new">New scene</button>
+  <button data-a="open">Open…</button>
+  <hr>
+  <button data-a="save">Save</button>
+  <button data-a="saveas">Save As…</button>
+  <hr>
+  <button data-a="png">Export PNG</button>
+  <button data-a="exr16">Export EXR (16-bit)</button>
+  <button data-a="exr32">Export EXR (32-bit)</button>
+</div>
+
+<div id="tools" class="glass">
+  <button class="tb" data-tool="select" title="Select (Q)"><svg><use href="#i-select"/></svg></button>
+  <button class="tb" data-tool="translate" title="Move (W)"><svg><use href="#i-move"/></svg></button>
+  <button class="tb" data-tool="rotate" title="Rotate (E)"><svg><use href="#i-rotate"/></svg></button>
+  <button class="tb" data-tool="scale" title="Scale (R)"><svg><use href="#i-scale"/></svg></button>
+  <hr>
+  <button class="tb" id="btnSnap" title="Snap to grid"><svg><use href="#i-snap"/></svg></button>
+  <button class="tb" id="btnSpace" title="Orientation: Global"></button>
+  <hr>
+  <button class="tb" id="btnFocus" title="Focus selection or scene (F)"><svg><use href="#i-focus"/></svg></button>
+  <button class="tb" id="btnAdd" title="Add"><svg><use href="#i-add"/></svg></button>
+  <button class="tb" id="btnPanel" title="Inspector"><svg><use href="#i-panel"/></svg></button>
+</div>
+
+<div id="addMenu" class="glass pop"></div>
+
+<div id="panel" class="glass closed">
+  <div id="tabs"><div class="seg"><button data-t="object" class="on">Object</button><button data-t="scene">Scene</button><button data-t="render">Render</button></div></div>
+  <div id="pbody">
+    <div class="tab on" id="tab-object"></div>
+    <div class="tab" id="tab-scene"></div>
+    <div class="tab" id="tab-render"></div>
+  </div>
+</div>
+
+<div id="hud"></div>
+<div id="rbar" class="glass"></div>
+<div id="toast" class="glass"></div>
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+
+<script id="wsrc" type="text/plain">
+const SQ = 1.118034;
+const TAU = 6.283185307179586;
+const EPS = 1e-7;
+const SH = {
+  box: [[0, 1, 0, 0, .5], [0, -1, 0, 0, .5], [0, 0, 1, 0, .5], [0, 0, -1, 0, .5], [0, 0, 0, 1, .5], [0, 0, 0, -1, .5]],
+  sphere: [[1, 0, 0, 0, .5]],
+  cylinder: [[2, 0, 0, 0, .5], [0, 0, 1, 0, .5], [0, 0, -1, 0, .5]],
+  prism: [[0, .8660254, 0, .5, .3], [0, 0, 0, -1, .3], [0, -.8660254, 0, .5, .3], [0, 0, 1, 0, .5], [0, 0, -1, 0, .5]],
+  lens: [[1, 0, -.7, 0, 1], [1, 0, .7, 0, 1]],
+  half: [[2, 0, 0, 0, .5], [0, 0, 0, -1, 0], [0, 0, 1, 0, .5], [0, 0, -1, 0, .5]],
+  pyramid: [[0, 1 / SQ, .5 / SQ, 0, .25 / SQ], [0, -1 / SQ, .5 / SQ, 0, .25 / SQ], [0, 0, .5 / SQ, 1 / SQ, .25 / SQ], [0, 0, .5 / SQ, -1 / SQ, .25 / SQ], [0, 0, -1, 0, .5]]
+};
+const g = (l, mu, a, b) => {
+  const t = (l - mu) / (l < mu ? a : b);
+  return Math.exp(-.5 * t * t);
+};
+const WN = 470 / 106.86;
+const LUT = new Float32Array(1413);
+for (let i = 0; i < 471; i++) {
+  const l = 360 + i;
+  LUT[i * 3] = (1.056 * g(l, 599.8, 37.9, 31) + .362 * g(l, 442, 16, 26.7) - .065 * g(l, 501.1, 20.4, 26.2)) * WN;
+  LUT[i * 3 + 1] = (.821 * g(l, 568.8, 46.9, 40.5) + .286 * g(l, 530.9, 16.3, 31.1)) * WN;
+  LUT[i * 3 + 2] = (1.217 * g(l, 437, 11.8, 36) + .681 * g(l, 459, 26, 13.8)) * WN;
+}
+const rf = (l, c) => l < 460 ? c[2] : l < 540 ? c[2] + (c[1] - c[2]) * (l - 460) / 80 : l < 620 ? c[1] + (c[0] - c[1]) * (l - 540) / 80 : c[0];
+const gs = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(TAU * Math.random());
+const CAP = 65536;
+const BUFS = [new Float32Array(CAP), new Float32Array(CAP)];
+const stk = [];
+
+let S = null;
+let OUT = null;
+let ON = 0;
+let count = 0;
+let running = false;
+let queued = false;
+let waiting = false;
+let T = 0;
+let NX = 0;
+let NY = 0;
+let NZ = 0;
+let INS = false;
+let PX = 0;
+let PY = 0;
+let OX = 0;
+let OY = 0;
+let OZ = 0;
+let DX = 0;
+let DY = 0;
+let DZ = 1;
+let CB0 = 0;
+let CB1 = 0;
+
+const mkCdf = T => {
+  const c = new Float32Array(470);
+  const t = Math.max(200, T);
+  let s = 0;
+  for (let i = 0; i < 470; i++) {
+    const u = (360.5 + i) / 1000;
+    s += 1 / (u * u * u * u * u * (Math.exp(14388 / (u * t)) - 1));
+    c[i] = s;
+  }
+  const inv = s > 0 ? 1 / s : 1 / 470;
+  for (let i = 0; i < 470; i++) {
+    c[i] = s > 0 ? c[i] * inv : (i + 1) / 470;
+  }
+  c[469] = 1;
+  return c;
+};
+
+const inObj = (ob, x, y, z) => {
+  const bx = ob.c[0] - x;
+  const by = ob.c[1] - y;
+  const bz = ob.c[2] - z;
+  if (bx * bx + by * by + bz * bz > ob.r2) return false;
+  const m = ob.m;
+  const lx = m[0] * x + m[4] * y + m[8] * z + m[12];
+  const ly = m[1] * x + m[5] * y + m[9] * z + m[13];
+  const lz = m[2] * x + m[6] * y + m[10] * z + m[14];
+  for (const p of ob.prims) {
+    const k = p[0];
+    if (k === 0) {
+      if (p[1] * lx + p[2] * ly + p[3] * lz > p[4]) return false;
+    } else if (k === 1) {
+      const dx = lx - p[1];
+      const dy = ly - p[2];
+      const dz = lz - p[3];
+      if (dx * dx + dy * dy + dz * dz > p[4] * p[4]) return false;
+    } else if (lx * lx + lz * lz > p[4] * p[4]) {
+      return false;
+    }
+  }
+  return true;
+};
+
+const hitObj = (ob, ox, oy, oz, dx, dy, dz) => {
+  const bx = ob.c[0] - ox;
+  const by = ob.c[1] - oy;
+  const bz = ob.c[2] - oz;
+  const tca = bx * dx + by * dy + bz * dz;
+  const oc2 = bx * bx + by * by + bz * bz;
+  if (oc2 - tca * tca > ob.r2 || (oc2 > ob.r2 && tca < 0)) return false;
+  const m = ob.m;
+  const lx = m[0] * ox + m[4] * oy + m[8] * oz + m[12];
+  const ly = m[1] * ox + m[5] * oy + m[9] * oz + m[13];
+  const lz = m[2] * ox + m[6] * oy + m[10] * oz + m[14];
+  const ax = m[0] * dx + m[4] * dy + m[8] * dz;
+  const ay = m[1] * dx + m[5] * dy + m[9] * dz;
+  const az = m[2] * dx + m[6] * dy + m[10] * dz;
+  let t0 = -Infinity;
+  let t1 = Infinity;
+  let a0 = 0;
+  let a1 = 0;
+  let a2 = 0;
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (const p of ob.prims) {
+    const k = p[0];
+    if (k === 0) {
+      const den = p[1] * ax + p[2] * ay + p[3] * az;
+      const num = p[4] - (p[1] * lx + p[2] * ly + p[3] * lz);
+      if (Math.abs(den) < 1e-12) {
+        if (num < 0) return false;
+        continue;
+      }
+      const t = num / den;
+      if (den < 0) {
+        if (t > t0) {
+          t0 = t;
+          a0 = p[1];
+          a1 = p[2];
+          a2 = p[3];
+        }
+      } else if (t < t1) {
+        t1 = t;
+        b0 = p[1];
+        b1 = p[2];
+        b2 = p[3];
+      }
+    } else if (k === 1) {
+      const px = lx - p[1];
+      const py = ly - p[2];
+      const pz = lz - p[3];
+      const A = ax * ax + ay * ay + az * az;
+      const B = px * ax + py * ay + pz * az;
+      const C = px * px + py * py + pz * pz - p[4] * p[4];
+      const D = B * B - A * C;
+      if (D < 0) return false;
+      const s = Math.sqrt(D);
+      const ta = (-B - s) / A;
+      const tb = (-B + s) / A;
+      const r = p[4];
+      if (ta > t0) {
+        t0 = ta;
+        a0 = (px + ax * ta) / r;
+        a1 = (py + ay * ta) / r;
+        a2 = (pz + az * ta) / r;
+      }
+      if (tb < t1) {
+        t1 = tb;
+        b0 = (px + ax * tb) / r;
+        b1 = (py + ay * tb) / r;
+        b2 = (pz + az * tb) / r;
+      }
+    } else {
+      const A = ax * ax + az * az;
+      const r = p[4];
+      if (A < 1e-12) {
+        if (lx * lx + lz * lz > r * r) return false;
+        continue;
+      }
+      const B = lx * ax + lz * az;
+      const C = lx * lx + lz * lz - r * r;
+      const D = B * B - A * C;
+      if (D < 0) return false;
+      const s = Math.sqrt(D);
+      const ta = (-B - s) / A;
+      const tb = (-B + s) / A;
+      if (ta > t0) {
+        t0 = ta;
+        a0 = (lx + ax * ta) / r;
+        a1 = 0;
+        a2 = (lz + az * ta) / r;
+      }
+      if (tb < t1) {
+        t1 = tb;
+        b0 = (lx + ax * tb) / r;
+        b1 = 0;
+        b2 = (lz + az * tb) / r;
+      }
+    }
+    if (t0 > t1) return false;
+  }
+  if (t1 <= EPS) return false;
+  let nx;
+  let ny;
+  let nz;
+  if (t0 > EPS) {
+    T = t0;
+    nx = a0;
+    ny = a1;
+    nz = a2;
+    INS = false;
+  } else {
+    T = t1;
+    nx = b0;
+    ny = b1;
+    nz = b2;
+    INS = true;
+  }
+  const wx = m[0] * nx + m[1] * ny + m[2] * nz;
+  const wy = m[4] * nx + m[5] * ny + m[6] * nz;
+  const wz = m[8] * nx + m[9] * ny + m[10] * nz;
+  const l = Math.hypot(wx, wy, wz) || 1;
+  NX = wx / l;
+  NY = wy / l;
+  NZ = wz / l;
+  return true;
+};
+
+const proj = (x, y, z) => {
+  const v = S.vp;
+  const w = v[3] * x + v[7] * y + v[11] * z + v[15];
+  if (w <= .05) return false;
+  PX = ((v[0] * x + v[4] * y + v[8] * z + v[12]) / w * .5 + .5) * S.W;
+  PY = ((v[1] * x + v[5] * y + v[9] * z + v[13]) / w * .5 + .5) * S.H;
+  return PX > -2 && PX < S.W + 2 && PY > -2 && PY < S.H + 2;
+};
+
+const put = (a, b, c, k) => {
+  if (!OUT) {
+    OUT = BUFS.pop() || null;
+    if (!OUT) return;
+  }
+  OUT[ON++] = a;
+  OUT[ON++] = b;
+  OUT[ON++] = c;
+  OUT[ON++] = k;
+  if (ON > CAP - 4) flush();
+};
+
+const splat = (px, py, a, b, c) => {
+  const W = S.W;
+  const H = S.H;
+  if (!S.aa) {
+    const x = px | 0;
+    const y = py | 0;
+    if (px < 0 || py < 0 || x >= W || y >= H) return;
+    put(a, b, c, y * W + x);
+    return;
+  }
+  const fx = px - .5;
+  const fy = py - .5;
+  const ix = Math.floor(fx);
+  const iy = Math.floor(fy);
+  const u = fx - ix;
+  const v = fy - iy;
+  for (let j = 0; j < 2; j++) {
+    for (let i = 0; i < 2; i++) {
+      const x = ix + i;
+      const y = iy + j;
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      const w = (i ? u : 1 - u) * (j ? v : 1 - v);
+      put(a * w, b * w, c * w, y * W + x);
+    }
+  }
+};
+
+const visible = (x, y, z) => {
+  const c = S.cam;
+  const dx = x - c[0];
+  const dy = y - c[1];
+  const dz = z - c[2];
+  const d = Math.hypot(dx, dy, dz);
+  if (d < 1e-6) return true;
+  const ux = dx / d;
+  const uy = dy / d;
+  const uz = dz / d;
+  for (const ob of S.occ) {
+    if (hitObj(ob, c[0], c[1], c[2], ux, uy, uz) && T < d - 1e-4) return false;
+  }
+  return true;
+};
+
+const clipSeg = (ox, oy, oz, dx, dy, dz, tm) => {
+  const F = S.fr;
+  let a = 0;
+  let b = tm;
+  for (let i = 0; i < 24; i += 4) {
+    const num = F[i] * ox + F[i + 1] * oy + F[i + 2] * oz + F[i + 3];
+    const den = F[i] * dx + F[i + 1] * dy + F[i + 2] * dz;
+    if (den < 1e-9 && den > -1e-9) {
+      if (num < 0) return false;
+      continue;
+    }
+    const t = -num / den;
+    if (den > 0) {
+      if (t > a) a = t;
+    } else if (t < b) {
+      b = t;
+    }
+    if (a >= b) return false;
+  }
+  CB0 = a;
+  CB1 = b;
+  return true;
+};
+
+const seg = (ox, oy, oz, dx, dy, dz, t0, t1, fl, cX, cY, cZ) => {
+  const sig = S.sig;
+  const c = S.cam;
+  const gg = S.g;
+  const g2 = gg * gg;
+  const len = t1 - t0;
+  if (len <= 0) return;
+  let K = S.maxK;
+  if (proj(ox + dx * t0, oy + dy * t0, oz + dz * t0)) {
+    const ax = PX;
+    const ay = PY;
+    if (proj(ox + dx * t1, oy + dy * t1, oz + dz * t1)) {
+      K = Math.max(2, Math.min(K, Math.ceil(Math.hypot(PX - ax, PY - ay) / 3)));
+    }
+  }
+  const ds = len / K;
+  const pf = fl * sig * ds * S.io * (1 - g2) / 12.566370614;
+  for (let k = 0; k < K; k++) {
+    const s = t0 + (k + Math.random()) * ds;
+    const x = ox + dx * s;
+    const y = oy + dy * s;
+    const z = oz + dz * s;
+    if (!proj(x, y, z) || !visible(x, y, z)) continue;
+    const rx = c[0] - x;
+    const ry = c[1] - y;
+    const rz = c[2] - z;
+    const r2 = rx * rx + ry * ry + rz * rz;
+    const cs = (dx * rx + dy * ry + dz * rz) / Math.sqrt(r2);
+    const q = 1 + g2 - 2 * gg * cs;
+    const v = pf * Math.exp(-sig * s) / (q * Math.sqrt(q) * Math.max(r2, .02));
+    splat(PX, PY, v * cX, v * cY, v * cZ);
+  }
+};
+
+const deposit = (x, y, z, nx, ny, nz, alb, fl, cX, cY, cZ) => {
+  const c = S.cam;
+  const rx = c[0] - x;
+  const ry = c[1] - y;
+  const rz = c[2] - z;
+  const r2 = rx * rx + ry * ry + rz * rz;
+  const cv = (nx * rx + ny * ry + nz * rz) / Math.sqrt(r2);
+  if (cv <= 0) return;
+  if (!proj(x, y, z) || !visible(x, y, z)) return;
+  const v = fl * alb * cv * S.io / (3.14159265 * Math.max(r2, .02));
+  splat(PX, PY, v * cX, v * cY, v * cZ);
+};
+
+const mk = (e, a, b, c) => {
+  const x = e.r[0] * a + e.u[0] * b + e.f[0] * c;
+  const y = e.r[1] * a + e.u[1] * b + e.f[1] * c;
+  const z = e.r[2] * a + e.u[2] * b + e.f[2] * c;
+  const l = Math.hypot(x, y, z);
+  DX = x / l;
+  DY = y / l;
+  DZ = z / l;
+};
+
+const emit = e => {
+  let a;
+  let b;
+  if (e.type === "wide") {
+    const rr = e.radius * Math.sqrt(Math.random());
+    const th = TAU * Math.random();
+    a = rr * Math.cos(th);
+    b = rr * Math.sin(th);
+  } else {
+    a = gs() * e.radius * .5;
+    b = gs() * e.radius * .5;
+  }
+  OX = e.p[0] + e.r[0] * a + e.u[0] * b;
+  OY = e.p[1] + e.r[1] * a + e.u[1] * b;
+  OZ = e.p[2] + e.r[2] * a + e.u[2] * b;
+  const dr = gs() * e.div;
+  const du = gs() * e.div;
+  switch (e.type) {
+    case "line": {
+      const t = (Math.random() - .5) * e.angle;
+      mk(e, Math.sin(t) + dr, du, Math.cos(t));
+      break;
+    }
+    case "cone": {
+      const c = 1 - Math.random() * (1 - Math.cos(e.angle / 2));
+      const s = Math.sqrt(1 - c * c);
+      const p = TAU * Math.random();
+      mk(e, s * Math.cos(p) + dr, s * Math.sin(p) + du, c);
+      break;
+    }
+    case "ring": {
+      const s = Math.sin(e.angle / 2);
+      const c = Math.cos(e.angle / 2);
+      const p = TAU * Math.random();
+      mk(e, s * Math.cos(p) + dr, s * Math.sin(p) + du, c);
+      break;
+    }
+    case "grid": {
+      const n = e.count;
+      const i = (Math.random() * n) | 0;
+      const j = (Math.random() * n) | 0;
+      const ax = n > 1 ? (i / (n - 1) - .5) * e.angle : 0;
+      const ay = n > 1 ? (j / (n - 1) - .5) * e.angle : 0;
+      mk(e, Math.tan(ax) + dr, Math.tan(ay) + du, 1);
+      break;
+    }
+    default:
+      mk(e, dr, du, 1);
+  }
+};
+
+const sampleLam = e => {
+  if (e.cdf) {
+    const c = e.cdf;
+    const r = Math.random();
+    let lo = 0;
+    let hi = 469;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (c[mid] < r) lo = mid + 1;
+      else hi = mid;
+    }
+    const p = lo ? c[lo - 1] : 0;
+    const d = c[lo] - p;
+    return Math.min(830, 360 + lo + (d > 0 ? (r - p) / d : 0));
+  }
+  const b = e.bands;
+  let r = Math.random() * e.span;
+  for (const x of b) {
+    if (r <= x[2]) return x[0] === x[1] ? x[0] : x[0] + r;
+    r -= x[2];
+  }
+  return b[b.length - 1][1];
+};
+
+const ior = (m, l2, l4) => m.A + m.B / l2 + m.C / l4;
+
+const trace = () => {
+  const e = S.em[(Math.random() * S.em.length) | 0];
+  emit(e);
+  let ox = OX;
+  let oy = OY;
+  let oz = OZ;
+  let dx = DX;
+  let dy = DY;
+  let dz = DZ;
+  const lam = sampleLam(e);
+  const ci = Math.min(470, Math.max(0, (lam - 360) | 0)) * 3;
+  const cX = LUT[ci];
+  const cY = LUT[ci + 1];
+  const cZ = LUT[ci + 2];
+  const lu = lam / 1000;
+  const l2 = lu * lu;
+  const l4 = l2 * l2;
+  let fl = e.power * S.em.length;
+  stk.length = 0;
+  for (const ob of S.ref) {
+    if (inObj(ob, ox, oy, oz)) stk.push(ob);
+  }
+  for (let b = 0, it = 0; b < S.maxB && it < 48; it++) {
+    let bt = Infinity;
+    let bo = null;
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    let ins = false;
+    for (const ob of S.objs) {
+      if (hitObj(ob, ox, oy, oz, dx, dy, dz) && T < bt) {
+        bt = T;
+        bo = ob;
+        nx = NX;
+        ny = NY;
+        nz = NZ;
+        ins = INS;
+      }
+    }
+    const tm = bo ? bt : S.far;
+    if (S.sig > 0) {
+      if (clipSeg(ox, oy, oz, dx, dy, dz, tm)) seg(ox, oy, oz, dx, dy, dz, CB0, CB1, fl, cX, cY, cZ);
+      fl *= Math.exp(-S.sig * tm);
+    }
+    if (!bo) break;
+    ox += dx * bt;
+    oy += dy * bt;
+    oz += dz * bt;
+    let c = dx * nx + dy * ny + dz * nz;
+    if (c > 0) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+      c = -c;
+    }
+    const m = bo.mat;
+    if (m.k === 0) {
+      let n1 = 1;
+      let n2 = 1;
+      if (ins) {
+        const idx = stk.indexOf(bo);
+        if (idx < 0) continue;
+        if (idx !== stk.length - 1) {
+          stk.splice(idx, 1);
+          continue;
+        }
+        const prev = idx > 0 ? stk[idx - 1] : null;
+        n1 = ior(m, l2, l4);
+        n2 = prev ? ior(prev.mat, l2, l4) : 1;
+      } else {
+        if (stk.indexOf(bo) >= 0) continue;
+        const cur = stk.length ? stk[stk.length - 1] : null;
+        n1 = cur ? ior(cur.mat, l2, l4) : 1;
+        n2 = ior(m, l2, l4);
+      }
+      const eta = n1 / n2;
+      const cosI = -c;
+      const s2 = eta * eta * (1 - cosI * cosI);
+      let refl = true;
+      if (s2 < 1) {
+        const ct = Math.sqrt(1 - s2);
+        const rs = (n1 * cosI - n2 * ct) / (n1 * cosI + n2 * ct);
+        const rp = (n2 * cosI - n1 * ct) / (n2 * cosI + n1 * ct);
+        if (Math.random() >= (rs * rs + rp * rp) * .5) {
+          const q = eta * cosI - ct;
+          dx = eta * dx + q * nx;
+          dy = eta * dy + q * ny;
+          dz = eta * dz + q * nz;
+          refl = false;
+          if (ins) stk.pop();
+          else {
+            stk.push(bo);
+            fl *= rf(lam, m.col);
+          }
+        }
+      }
+      if (refl) {
+        dx -= 2 * c * nx;
+        dy -= 2 * c * ny;
+        dz -= 2 * c * nz;
+      }
+      if (fl < 1e-4) break;
+    } else {
+      b++;
+      const al = rf(lam, m.col);
+      if (al <= 0) break;
+      const rx = dx - 2 * c * nx;
+      const ry = dy - 2 * c * ny;
+      const rz = dz - 2 * c * nz;
+      const rg = m.rough;
+      if (rg <= 0) {
+        dx = rx;
+        dy = ry;
+        dz = rz;
+        fl *= al;
+        if (fl < 1e-4) break;
+      } else {
+        deposit(ox, oy, oz, nx, ny, nz, al * rg, fl, cX, cY, cZ);
+        if (Math.random() > al) break;
+        const a = TAU * Math.random();
+        const z = 2 * Math.random() - 1;
+        const s = Math.sqrt(1 - z * z);
+        const t = rg * rg;
+        let hx = rx + (nx - rx) * t + s * Math.cos(a) * rg;
+        let hy = ry + (ny - ry) * t + s * Math.sin(a) * rg;
+        let hz = rz + (nz - rz) * t + z * rg;
+        const l = Math.hypot(hx, hy, hz);
+        if (l > 1e-8) {
+          hx /= l;
+          hy /= l;
+          hz /= l;
+        } else {
+          hx = nx;
+          hy = ny;
+          hz = nz;
+        }
+        const dn = hx * nx + hy * ny + hz * nz;
+        if (dn < 0) {
+          hx -= 2 * dn * nx;
+          hy -= 2 * dn * ny;
+          hz -= 2 * dn * nz;
+        }
+        dx = hx;
+        dy = hy;
+        dz = hz;
+      }
+    }
+  }
+};
+
+const flush = () => {
+  if (!ON) {
+    count = 0;
+    return;
+  }
+  postMessage({ gen: S.gen, p: OUT.subarray(0, ON), n: count }, [OUT.buffer]);
+  OUT = BUFS.pop() || null;
+  ON = 0;
+  count = 0;
+};
+
+const ch = new MessageChannel();
+const kick = () => {
+  if (!queued && running) {
+    queued = true;
+    ch.port2.postMessage(0);
+  }
+};
+
+const loop = () => {
+  if (!running) return;
+  if (!OUT) OUT = BUFS.pop() || null;
+  if (!OUT) {
+    waiting = true;
+    return;
+  }
+  const t0 = performance.now();
+  do {
+    for (let i = 0; i < 50 && OUT; i++) {
+      trace();
+      count++;
+    }
+  } while (OUT && performance.now() - t0 < 14);
+  if (OUT) flush();
+  if (OUT || BUFS.length) kick();
+  else waiting = true;
+};
+
+ch.port1.onmessage = () => {
+  queued = false;
+  loop();
+};
+
+onmessage = ({ data: d }) => {
+  if (d.type === "init") {
+    S = d.scene;
+    S.objs = S.objs.map(o => ({ ...o, prims: SH[o.shape] }));
+    S.occ = S.objs.filter(o => o.mat.k !== 0);
+    // Sort largest-first so nested media initialize outer-to-inner
+    S.ref = S.objs.filter(o => o.mat.k === 0).sort((a, b) => b.vol - a.vol);
+    for (const e of S.em) {
+      if (e.blackbody) e.cdf = mkCdf(e.temp);
+    }
+    S.gen = d.gen;
+    ON = 0;
+    count = 0;
+    waiting = false;
+    running = true;
+    kick();
+  } else if (d.type === "stop") {
+    running = false;
+    waiting = false;
+    ON = 0;
+    count = 0;
+  } else if (d.type === "buf") {
+    if (BUFS.length < 2) BUFS.push(new Float32Array(d.b));
+    if (waiting && running) {
+      waiting = false;
+      kick();
+    }
+  }
+};
+</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://esm.sh/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://esm.sh/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const el = (tag, props, ...kids) => {
+  const e = document.createElement(tag);
+  if (typeof props === "string") e.className = props;
+  else if (props) Object.assign(e, props);
+  e.append(...kids);
+  return e;
+};
+const ico = id => `<svg><use href="#i-${id}"/></svg>`;
+const D2R = Math.PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const uid = () => Math.random().toString(36).slice(2, 9);
+const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(Math.round(n));
+const counts = {};
+const nextName = l => `${l} ${(counts[l] = (counts[l] || 0) + 1)}`;
+const ACC = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#7c6cff").getHex();
+
+const DEF_CFG = { fov: 45, haze: .06, g: .4, bounces: 10, res: 1, quality: 14, auto: true, bias: 0, aa: false, snap: true, local: false };
+const cfg = { ...DEF_CFG };
+const ents = [];
+
+let sel = null;
+let mode = "preview";
+let tool = "select";
+let modified = false;
+let fileHandle = null;
+let fileName = "Untitled";
+
+const canvas = $("#view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.autoClear = false;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050507);
+const camera = new THREE.PerspectiveCamera(cfg.fov, 1, .1, 600);
+const tc = new TransformControls(camera, canvas);
+tc.size = .8;
+const orbit = new OrbitControls(camera, canvas);
+orbit.maxPolarAngle = Math.PI * .98;
+const resetCam = () => {
+  camera.position.set(0, 1, 9);
+  orbit.target.set(0, 1, 0);
+  orbit.update();
+};
+resetCam();
+
+const sun = new THREE.DirectionalLight(0xffffff, .55);
+sun.position.set(5, 10, 6);
+const grid = new THREE.GridHelper(16, 16, 0x3a3a42, 0x24242a);
+grid.position.y = .002;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x303038, .4), sun, grid, tc.getHelper());
+
+let dirty = true;
+const redraw = () => {
+  dirty = true;
+};
+tc.addEventListener("dragging-changed", e => {
+  orbit.enabled = !e.value;
+});
+tc.addEventListener("objectChange", () => {
+  syncXf();
+  changed();
+});
+tc.addEventListener("change", redraw);
+orbit.addEventListener("change", () => invalidate());
+
+const gFit = (l, mu, a, b) => {
+  const t = (l - mu) / (l < mu ? a : b);
+  return Math.exp(-.5 * t * t);
+};
+const cieXyz = l => [
+  (1.056 * gFit(l, 599.8, 37.9, 31) + .362 * gFit(l, 442, 16, 26.7) - .065 * gFit(l, 501.1, 20.4, 26.2)) * (470 / 106.86),
+  (.821 * gFit(l, 568.8, 46.9, 40.5) + .286 * gFit(l, 530.9, 16.3, 31.1)) * (470 / 106.86),
+  (1.217 * gFit(l, 437, 11.8, 36) + .681 * gFit(l, 459, 26, 13.8)) * (470 / 106.86)
+];
+const parseSpec = s => {
+  const out = [];
+  for (const tok of String(s || "").replace(/\s*-\s*/g, "-").trim().split(/[\s,]+/)) {
+    const m = tok.match(/^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$/);
+    if (!m) continue;
+    let a = clamp(+m[1], 360, 830);
+    let b = m[2] != null ? clamp(+m[2], 360, 830) : a;
+    if (a > b) {
+      const tmp = a;
+      a = b;
+      b = tmp;
+    }
+    out.push([a, b, b > a ? b - a : 5]);
+  }
+  return out.length ? out : [[360, 830, 470]];
+};
+const laserRgb = L => {
+  let X = 0;
+  let Y = 0;
+  let Z = 0;
+  if (L.blackbody) {
+    const T = Math.max(200, +L.temp || 5500);
+    for (let l = 360; l <= 830; l += 5) {
+      const u = l / 1000;
+      const w = 1 / (u * u * u * u * u * (Math.exp(14388 / (u * T)) - 1));
+      const xyz = cieXyz(l);
+      X += xyz[0] * w;
+      Y += xyz[1] * w;
+      Z += xyz[2] * w;
+    }
+  } else {
+    for (const [a, b, w] of parseSpec(L.spectrum)) {
+      const n = a === b ? 1 : Math.max(2, Math.ceil((b - a) / 5));
+      const wt = w / n;
+      for (let i = 0; i < n; i++) {
+        const l = n === 1 ? a : a + (b - a) * (i + .5) / n;
+        const xyz = cieXyz(l);
+        X += xyz[0] * wt;
+        Y += xyz[1] * wt;
+        Z += xyz[2] * wt;
+      }
+    }
+  }
+  X *= .9505;
+  Z *= 1.089;
+  const r = 3.2406 * X - 1.5372 * Y - .4986 * Z;
+  const g = -.9689 * X + 1.8758 * Y + .0415 * Z;
+  const b = .0557 * X - .204 * Y + 1.057 * Z;
+  const m = Math.max(r, g, b, 1e-6);
+  return [clamp(r / m, 0, 1), clamp(g / m, 0, 1), clamp(b / m, 0, 1)];
+};
+
+const lensGeo = () => {
+  const c = .7;
+  const a = Math.sqrt(1 - c * c);
+  const N = 24;
+  const pts = [];
+  for (let i = 0; i <= N; i++) {
+    const r = a * i / N;
+    pts.push(new THREE.Vector2(r, -c + Math.sqrt(1 - r * r)));
+  }
+  for (let i = N; i >= 0; i--) {
+    const r = a * i / N;
+    pts.push(new THREE.Vector2(r, c - Math.sqrt(1 - r * r)));
+  }
+  return new THREE.LatheGeometry(pts, 64);
+};
+const halfGeo = () => {
+  const s = new THREE.Shape();
+  s.moveTo(-.5, 0);
+  s.absarc(0, 0, .5, Math.PI, 0, true);
+  s.lineTo(-.5, 0);
+  return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 40 }).rotateX(Math.PI / 2).translate(0, .5, 0);
+};
+const SHAPES = {
+  box: { label: "Cube", geo: () => new THREE.BoxGeometry(1, 1, 1), mat: ["reflective", 1, "#e6e6e6"] },
+  sphere: { label: "Sphere", geo: () => new THREE.SphereGeometry(.5, 48, 32), mat: ["refractive"] },
+  cylinder: { label: "Cylinder", geo: () => new THREE.CylinderGeometry(.5, .5, 1, 48), mat: ["reflective", .15, "#cfd3da"] },
+  prism: { label: "Prism", geo: () => new THREE.CylinderGeometry(.6, .6, 1, 3), mat: ["refractive"] },
+  lens: { label: "Lens", geo: lensGeo, mat: ["refractive"] },
+  half: { label: "Half cylinder", geo: halfGeo, mat: ["refractive"] },
+  pyramid: { label: "Pyramid", geo: () => new THREE.ConeGeometry(.70711, 1, 4).rotateY(Math.PI / 4), mat: ["reflective", 1, "#e6e6e6"] }
+};
+const LASERS = { pencil: "Pencil beam", wide: "Wide collimated", line: "Line fan", cone: "Cone", grid: "Dot grid", ring: "Ring" };
+const PRESETS = {
+  "Crown glass (BK7)": [1.5046, .00424, 0],
+  "Fused silica": [1.4483, .00353, 0],
+  "Dense flint (SF10)": [1.689, .0134, 0],
+  "Water": [1.324, .00314, 0],
+  "Diamond": [2.378, .0135, 0],
+  "Polycarbonate": [1.556, .0102, 0]
+};
+const MAT_ID = { refractive: 0, reflective: 1 };
+const defMat = (k, rough = .15, color) => ({
+  k,
+  ior: 1.5046,
+  B: .00424,
+  C: 0,
+  rough,
+  color: color || (k === "refractive" ? "#ffffff" : "#cfd3da")
+});
+const laserDef = t => ({
+  type: t,
+  power: 1,
+  radius: t === "wide" ? .6 : .02,
+  div: .02,
+  angle: t === "line" ? 40 : 30,
+  count: 5,
+  blackbody: false,
+  temp: 5500,
+  spectrum: "360-830"
+});
+const makeEdges = geo => new THREE.LineSegments(
+  new THREE.EdgesGeometry(geo, 28),
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .18 })
+);
+
+const register = (e, s) => {
+  const g = e.group;
+  if (s.p) {
+    g.position.fromArray(s.p);
+    g.quaternion.fromArray(s.q);
+    g.scale.fromArray(s.s);
+  }
+  g.userData.ent = e;
+  scene.add(g);
+  ents.push(e);
+  restyle(e);
+  renderOutliner();
+  changed();
+  return e;
+};
+const addShape = (shape, s = {}) => {
+  const spec = SHAPES[shape];
+  const geo = spec.geo();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ side: THREE.DoubleSide }));
+  const edges = makeEdges(geo);
+  const group = new THREE.Group();
+  group.add(mesh, edges);
+  return register({
+    id: uid(),
+    name: s.name || nextName(spec.label),
+    type: "shape",
+    shape,
+    group,
+    mesh,
+    edges,
+    mat: s.mat || defMat(spec.mat[0], spec.mat[1], spec.mat[2])
+  }, s);
+};
+const addLaser = (type = "pencil", s = {}) => {
+  const bg = new THREE.BoxGeometry(.34, .34, .7);
+  const body = new THREE.Mesh(bg, new THREE.MeshPhongMaterial({ color: 0x2b2b30, shininess: 60 }));
+  const tip = new THREE.Mesh(
+    new THREE.CylinderGeometry(.09, .09, .06, 24).rotateX(Math.PI / 2).translate(0, 0, .37),
+    new THREE.MeshBasicMaterial()
+  );
+  const edges = makeEdges(bg);
+  const group = new THREE.Group();
+  group.add(body, tip, edges);
+  return register({
+    id: uid(),
+    name: s.name || nextName(LASERS[type]),
+    type: "laser",
+    group,
+    mesh: body,
+    tip,
+    edges,
+    laser: { ...laserDef(type), ...s.laser }
+  }, s);
+};
+const restyle = e => {
+  const on = e === sel;
+  if (e.type === "shape") {
+    const m = e.mat;
+    const M = e.mesh.material;
+    const glass = m.k === "refractive";
+    M.color.set(m.color || "#ffffff");
+    M.emissive.setHex(on ? ACC : 0);
+    M.emissiveIntensity = on ? .45 : 0;
+    M.transparent = glass;
+    M.opacity = glass ? (on ? .28 : .12) : 1;
+    M.depthWrite = !glass;
+    M.shininess = glass ? 100 : 130 * (1 - m.rough) + 5;
+    const sp = glass ? 1 : .8 * (1 - m.rough) + .05;
+    M.specular.setRGB(sp, sp, sp);
+    M.needsUpdate = true;
+  } else {
+    e.mesh.material.emissive.setHex(on ? ACC : 0);
+    e.mesh.material.emissiveIntensity = on ? .55 : 0;
+    e.tip.material.color.setRGB(...laserRgb(e.laser));
+  }
+  e.edges.material.color.setHex(on ? ACC : 0xffffff);
+  e.edges.material.opacity = on ? .9 : .18;
+  redraw();
+};
+
+const updateGizmo = () => {
+  const ok = sel && mode !== "render" && tool !== "select" && !(sel.type === "laser" && tool === "scale");
+  tc.mode = tool === "select" ? "translate" : tool;
+  tc.space = cfg.local ? "local" : "world";
+  tc.translationSnap = cfg.snap ? .25 : null;
+  tc.rotationSnap = cfg.snap ? 15 * D2R : null;
+  tc.scaleSnap = cfg.snap ? .1 : null;
+  if (ok) tc.attach(sel.group);
+  else tc.detach();
+  redraw();
+};
+const select = e => {
+  sel = e;
+  ents.forEach(restyle);
+  updateGizmo();
+  buildInspector();
+  renderOutliner();
+};
+const disposeGroup = g => g.traverse(o => {
+  o.geometry?.dispose();
+  o.material?.dispose();
+});
+const removeEnt = e => {
+  if (sel === e) select(null);
+  scene.remove(e.group);
+  disposeGroup(e.group);
+  ents.splice(ents.indexOf(e), 1);
+  renderOutliner();
+  changed();
+};
+const duplicate = e => {
+  const s = {
+    name: e.name + " copy",
+    p: e.group.position.toArray(),
+    q: e.group.quaternion.toArray(),
+    s: e.group.scale.toArray()
+  };
+  s.p[0] += .6;
+  select(e.type === "laser" ? addLaser(e.laser.type, { ...s, laser: { ...e.laser } }) : addShape(e.shape, { ...s, mat: { ...e.mat } }));
+};
+
+let focusLeft = null;
+const focusView = () => {
+  const to = new THREE.Vector3();
+  if (sel) {
+    new THREE.Box3().setFromObject(sel.group).getCenter(to);
+  } else if (ents.length) {
+    ents.forEach(e => to.add(e.group.position));
+    to.divideScalar(ents.length);
+  }
+  focusLeft = to.sub(orbit.target);
+};
+const raycaster = new THREE.Raycaster();
+const ptr = new THREE.Vector2();
+let down = null;
+canvas.addEventListener("pointerdown", ev => {
+  down = { x: ev.clientX, y: ev.clientY, axis: tc.axis };
+});
+canvas.addEventListener("pointerup", ev => {
+  if (!down || mode === "render") return;
+  if (!down.axis && !tc.dragging && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 6) {
+    ptr.set(ev.clientX / innerWidth * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ptr, camera);
+    const hits = raycaster.intersectObjects(ents.map(e => e.group), true);
+    const hitEnts = [];
+    for (const h of hits) {
+      if (!h.object.isMesh) continue;
+      let o = h.object;
+      while (o && !o.userData.ent) o = o.parent;
+      const ent = o?.userData.ent;
+      if (ent && !hitEnts.includes(ent)) hitEnts.push(ent);
+    }
+    if (!hitEnts.length) {
+      select(null);
+    } else {
+      const cur = hitEnts.indexOf(sel);
+      select(hitEnts[(cur + 1) % hitEnts.length]);
+    }
+  }
+  down = null;
+});
+
+const changed = re => {
+  modified = true;
+  updateTitle();
+  if (re && sel) restyle(sel);
+  invalidate();
+};
+const row = (l, n) => el("div", "row inl", el("label", null, l), n);
+const slider = (l, o, k, min, max, step, cb, inline) => {
+  const dec = (String(step).split(".")[1] || "").length;
+  const rng = el("input", { type: "range", min, max, step, value: o[k] });
+  const num = el("input", { className: "num", type: "number", min, max, step });
+  const show = () => {
+    rng.value = o[k];
+    num.value = (+o[k]).toFixed(dec);
+  };
+  rng.oninput = () => {
+    o[k] = +rng.value;
+    num.value = (+o[k]).toFixed(dec);
+    cb?.();
+  };
+  num.oninput = () => {
+    const v = parseFloat(num.value);
+    if (!isNaN(v)) {
+      o[k] = clamp(v, min, max);
+      rng.value = o[k];
+      cb?.();
+    }
+  };
+  num.onchange = show;
+  show();
+  const isBias = o === cfg && k === "bias";
+  const wrap = inline
+    ? el("label", isBias ? "ex bias-sync" : "ex", l, rng, num)
+    : el("div", isBias ? "row bias-sync" : "row", el("label", "rl", l), el("div", "rs", rng, num));
+  if (isBias) wrap._sync = show;
+  return wrap;
+};
+const toggle = (l, o, k, cb) => row(l, el("input", {
+  type: "checkbox",
+  checked: o[k],
+  onchange: e => {
+    o[k] = e.target.checked;
+    cb?.();
+  }
+}));
+const choose = (l, opts, cur, cb) => {
+  const s = el("select", { onchange: e => cb(e.target.value) }, ...opts.map(([v, t]) => el("option", { value: v, textContent: t })));
+  s.value = cur;
+  return row(l, s);
+};
+const seg = (opts, cur, cb) => {
+  const s = el("div", "seg", ...opts.map(([v, t]) => el("button", { className: v === cur ? "on" : "", textContent: t, onclick: () => cb(v) })));
+  s.style.margin = "6px 0";
+  return s;
+};
+const color = (l, o, k, cb) => row(l, el("input", {
+  type: "color",
+  value: o[k],
+  oninput: e => {
+    o[k] = e.target.value;
+    cb?.();
+  }
+}));
+const syncBias = () => {
+  $$(".bias-sync").forEach(n => n._sync());
+  redraw();
+};
+let toastT = 0;
+const toast = t => {
+  const n = $("#toast");
+  n.textContent = t;
+  n.classList.add("on");
+  clearTimeout(toastT);
+  toastT = setTimeout(() => n.classList.remove("on"), 1800);
+};
+const updateTitle = () => {
+  $("#title").textContent = fileName + (modified ? " •" : "");
+  document.title = `${fileName} - Photons | nxrix`;
+};
+
+let xfIn = [];
+const xfRow = (l, step) => {
+  const r = el("div", "xf", el("span", "xl", l));
+  for (let i = 0; i < 3; i++) {
+    const n = el("input", { type: "number", step, oninput: applyXf });
+    r.append(n);
+    xfIn.push(n);
+  }
+  return r;
+};
+const applyXf = () => {
+  if (!sel) return;
+  const v = xfIn.map(n => parseFloat(n.value) || 0);
+  const g = sel.group;
+  g.position.set(v[0], v[1], v[2]);
+  g.rotation.set(v[3] * D2R, v[4] * D2R, v[5] * D2R);
+  if (sel.type === "shape") g.scale.set(...v.slice(6, 9).map(s => Math.abs(s) < .01 ? .01 : s));
+  changed();
+};
+const syncXf = () => {
+  if (!sel || !xfIn.length) return;
+  const g = sel.group;
+  const vals = [...g.position.toArray(), g.rotation.x / D2R, g.rotation.y / D2R, g.rotation.z / D2R, ...g.scale.toArray()];
+  xfIn.forEach((n, i) => {
+    if (document.activeElement !== n && i < vals.length) n.value = +vals[i].toFixed(3);
+  });
+};
+
+const buildInspector = () => {
+  const b = $("#tab-object");
+  xfIn = [];
+  if (!sel) {
+    b.replaceChildren(el("p", "hint", "Tap an object to edit it, or press + to add shapes and lasers."));
+    return;
+  }
+  const nm = el("input", {
+    type: "text",
+    value: sel.name,
+    oninput: () => {
+      sel.name = nm.value;
+      renderOutliner();
+      modified = true;
+      updateTitle();
+    }
+  });
+  nm.style.marginTop = "8px";
+  const items = [nm, el("h5", null, "Transform"), xfRow("Pos", .1), xfRow("Rot", 5)];
+  if (sel.type === "shape") items.push(xfRow("Scl", .1));
+  const re = () => changed(true);
+  if (sel.type === "shape") {
+    const m = sel.mat;
+    items.push(
+      el("h5", null, "Material"),
+      seg([["refractive", "Refractive"], ["reflective", "Reflective"]], m.k, k => {
+        m.k = k;
+        re();
+        buildInspector();
+      })
+    );
+    if (m.k === "refractive") {
+      items.push(
+        color("Color", m, "color", re),
+        choose("Preset", [["", "Custom"], ...Object.keys(PRESETS).map(k => [k, k])], "", k => {
+          if (k) {
+            const p = PRESETS[k];
+            m.ior = p[0];
+            m.B = p[1];
+            m.C = p[2];
+            changed();
+            buildInspector();
+          }
+        }),
+        slider("IOR (Cauchy A)", m, "ior", 1, 3, .001, re),
+        slider("Dispersion B (µm²)", m, "B", 0, .05, .0001, re),
+        slider("Dispersion C (µm⁴)", m, "C", 0, .005, .00001, re),
+        el("p", "hint", "n(λ) = A + B/λ² + C/λ⁴ with λ in micrometres.")
+      );
+    } else {
+      items.push(color("Color", m, "color", re), slider("Roughness", m, "rough", 0, 1, .01, re));
+    }
+  } else {
+    const L = sel.laser;
+    items.push(
+      el("h5", null, "Laser"),
+      choose("Type", Object.entries(LASERS), L.type, t => {
+        Object.assign(L, laserDef(t), { power: L.power, blackbody: L.blackbody, temp: L.temp, spectrum: L.spectrum });
+        changed();
+        buildInspector();
+      }),
+      toggle("Blackbody", L, "blackbody", () => {
+        re();
+        buildInspector();
+      })
+    );
+    if (L.blackbody) {
+      items.push(slider("Temperature (K)", L, "temp", 1000, 20000, 50, re));
+    } else {
+      const sp = el("input", {
+        type: "text",
+        placeholder: "360-830",
+        value: L.spectrum || "360-830",
+        oninput: () => {
+          L.spectrum = sp.value;
+          re();
+        },
+        onchange: () => {
+          L.spectrum = sp.value.trim() || "360-830";
+          sp.value = L.spectrum;
+          re();
+        }
+      });
+      sp.style.width = "132px";
+      items.push(row("Spectrum (nm)", sp));
+    }
+    items.push(
+      slider("Power", L, "power", .1, 5, .05, re),
+      slider(L.type === "wide" ? "Beam radius" : "Beam width", L, "radius", .002, L.type === "wide" ? 3 : .4, .002, re),
+      slider("Divergence (°)", L, "div", 0, 5, .01, re)
+    );
+    if (L.type !== "pencil" && L.type !== "wide") {
+      const angleLabels = { line: "Fan angle (°)", cone: "Cone angle (°)", grid: "Grid spread (°)", ring: "Ring angle (°)" };
+      items.push(slider(angleLabels[L.type], L, "angle", 2, 160, 1, re));
+    }
+    if (L.type === "grid") items.push(slider("Dots per axis", L, "count", 2, 15, 1, re));
+  }
+  b.replaceChildren(...items);
+  syncXf();
+};
+
+const renderOutliner = () => {
+  const o = $("#outliner");
+  if (!o) return;
+  if (!ents.length) {
+    o.replaceChildren(el("p", "hint", "Scene is empty."));
+    return;
+  }
+  o.replaceChildren(...ents.map(e => {
+    const dup = el("button", {
+      className: "ib",
+      title: "Duplicate",
+      innerHTML: ico("dup"),
+      onclick: ev => {
+        ev.stopPropagation();
+        duplicate(e);
+      }
+    });
+    const del = el("button", {
+      className: "ib d",
+      title: "Delete",
+      innerHTML: ico("del"),
+      onclick: ev => {
+        ev.stopPropagation();
+        if (confirm(`Delete "${e.name}"?`)) removeEnt(e);
+      }
+    });
+    return el(
+      "div",
+      {
+        className: "ol" + (e === sel ? " on" : ""),
+        onclick: () => {
+          select(e);
+          showTab("object");
+        }
+      },
+      el("span", null, e.name),
+      el("small", null, e.type === "laser" ? "laser" : e.mat.k),
+      dup,
+      del
+    );
+  }));
+};
+
+const buildScenePanel = () => {
+  $("#tab-scene").replaceChildren(
+    el("h5", null, "Objects"),
+    el("div", { id: "outliner" }),
+    el("h5", null, "Camera"),
+    slider("Field of view (°)", cfg, "fov", 30, 90, 1, () => {
+      camera.fov = cfg.fov;
+      camera.updateProjectionMatrix();
+      changed();
+    }),
+    el("h5", null, "Atmosphere"),
+    slider("Haze density", cfg, "haze", 0, .5, .005, changed),
+    slider("Haze anisotropy", cfg, "g", -.9, .95, .01, changed),
+    el("h5", null, "Tracing"),
+    slider("Max bounces", cfg, "bounces", 1, 24, 1, changed)
+  );
+  renderOutliner();
+};
+
+const buildRenderPanel = () => {
+  $("#tab-render").replaceChildren(
+    el("h5", null, "Photon mapping"),
+    choose("Render scale", [[.5, "0.5×"], [1, "1×"], [1.5, "1.5×"], [2, "2×"]], cfg.res, v => {
+      cfg.res = +v;
+      resize();
+    }),
+    toggle("Splat anti-aliasing", cfg, "aa", invalidate),
+    toggle("Auto exposure", cfg, "auto", redraw),
+    slider("Exposure (EV)", cfg, "bias", -5, 5, .05, syncBias),
+    slider("Beam samples", cfg, "quality", 4, 32, 1, invalidate)
+  );
+};
+
+const showTab = t => {
+  $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $$(".tab").forEach(d => d.classList.toggle("on", d.id === "tab-" + t));
+};
+
+const qscene = new THREE.Scene();
+const qcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const qmat = new THREE.ShaderMaterial({
+  uniforms: { t: { value: null }, k: { value: 0 } },
+  transparent: true,
+  depthTest: false,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  vertexShader: "varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
+  fragmentShader: `varying vec2 v;uniform sampler2D t;uniform float k;
+  vec3 oetf(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}
+  void main(){
+    vec3 rgb=mat3(3.2406,-.9689,.0557,-1.5372,1.8758,-.204,-.4986,.0415,1.057)*(texture2D(t,v).rgb*k*vec3(.9505,1.,1.089));
+    gl_FragColor=vec4(oetf(clamp(rgb,0.,1.)),1.);
+  }`
+});
+qscene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), qmat));
+
+const workers = [];
+let gen = 0;
+let totalN = 0;
+let accGen = -1;
+let running = false;
+let kn = 1e3;
+let exposeFresh = true;
+let filmW = 0;
+let filmH = 0;
+let acc = null;
+let filmTex = null;
+let tmr = 0;
+let lastStart = 0;
+let lastAuto = 0;
+let lastUp = 0;
+let lastT = 0;
+let lastN = 0;
+let rate = 0;
+let filmStale = true;
+
+const ensureWorkers = () => {
+  if (workers.length) return;
+  const url = URL.createObjectURL(new Blob([$("#wsrc").textContent], { type: "text/javascript" }));
+  const n = Math.min(8, Math.max(2, (navigator.hardwareConcurrency || 4) - 1));
+  for (let i = 0; i < n; i++) {
+    const w = new Worker(url);
+    w.onmessage = onSnap;
+    workers.push(w);
+  }
+};
+const onSnap = e => {
+  const d = e.data;
+  const p = d.p;
+  if (d.gen === gen && acc) {
+    if (d.gen !== accGen) {
+      acc.fill(0);
+      accGen = d.gen;
+      exposeFresh = true;
+      filmStale = false;
+      lastUp = 0;
+    }
+    for (let i = 0; i < p.length; i += 4) {
+      const k = (p[i + 3] | 0) << 2;
+      acc[k] += p[i];
+      acc[k + 1] += p[i + 1];
+      acc[k + 2] += p[i + 2];
+    }
+    totalN += d.n;
+    const now = performance.now();
+    if (now - lastUp > 80) {
+      lastUp = now;
+      filmTex.needsUpdate = true;
+      redraw();
+    }
+    if (cfg.auto && now - lastAuto > (totalN < 3e5 ? 150 : 600)) {
+      analyse();
+      lastAuto = now;
+    }
+  }
+  e.target.postMessage({ type: "buf", b: p.buffer }, [p.buffer]);
+};
+const stopWorkers = () => {
+  if (running) workers.forEach(w => w.postMessage({ type: "stop" }));
+  running = false;
+};
+const reset = () => {
+  stopWorkers();
+  gen++;
+  totalN = 0;
+  lastN = 0;
+  rate = 0;
+  filmStale = true;
+  redraw();
+};
+const invalidate = () => {
+  redraw();
+  reset();
+  clearTimeout(tmr);
+  tmr = setTimeout(startRender, Math.max(0, lastStart + 140 - performance.now()));
+};
+
+const analyse = () => {
+  if (!cfg.auto || !acc || !totalN) return;
+  const inv = 1 / totalN;
+  const n = filmW * filmH;
+  const hist = new Uint32Array(256);
+  let cnt = 0;
+  for (let px = 0; px < n; px += 4) {
+    const y = acc[(px << 2) + 1] * inv;
+    if (y > 0) {
+      hist[clamp(Math.floor((Math.log2(y) + 48) * 4), 0, 255)]++;
+      cnt++;
+    }
+  }
+  if (!cnt) return;
+  let s = 0;
+  let b = 0;
+  const lim = cnt * .995;
+  for (; b < 256; b++) {
+    s += hist[b];
+    if (s >= lim) break;
+  }
+  const tgt = .85 / Math.pow(2, (b + 1) / 4 - 48);
+  kn = exposeFresh ? tgt : kn * .5 + tgt * .5;
+  exposeFresh = false;
+};
+
+const resizeFilm = () => {
+  const W = canvas.width;
+  const H = canvas.height;
+  if (filmTex && W === filmW && H === filmH) return;
+  filmTex?.dispose();
+  acc = new Float32Array(W * H * 4);
+  accGen = -1;
+  filmTex = new THREE.DataTexture(acc, W, H, THREE.RGBAFormat, THREE.FloatType);
+  filmTex.minFilter = filmTex.magFilter = THREE.NearestFilter;
+  filmTex.needsUpdate = true;
+  qmat.uniforms.t.value = filmTex;
+  filmW = W;
+  filmH = H;
+};
+
+const _m = new THREE.Matrix4();
+const _fr = new THREE.Frustum();
+const _c = new THREE.Color();
+const _v = new THREE.Vector3();
+const buildPayload = () => {
+  camera.updateMatrixWorld();
+  const vpm = _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  const vp = Array.from(vpm.elements);
+  const cp = camera.position;
+  const planes = [];
+  const objs = [];
+  const em = [];
+  _fr.setFromProjectionMatrix(vpm).planes.forEach(p => planes.push(p.normal.x, p.normal.y, p.normal.z, p.constant));
+  for (const e of ents) {
+    if (e.type === "shape") {
+      e.group.updateMatrixWorld(true);
+      const M = e.group.matrixWorld;
+      const me = M.elements;
+      _c.set(e.mat.color);
+      const sx = Math.hypot(me[0], me[1], me[2]);
+      const sy = Math.hypot(me[4], me[5], me[6]);
+      const sz = Math.hypot(me[8], me[9], me[10]);
+      const r = .9 * Math.max(sx, sy, sz);
+      objs.push({
+        shape: e.shape,
+        m: Array.from(_m.copy(M).invert().elements),
+        c: [me[12], me[13], me[14]],
+        r2: r * r,
+        vol: sx * sy * sz,
+        mat: { k: MAT_ID[e.mat.k], A: e.mat.ior, B: e.mat.B, C: e.mat.C, rough: e.mat.rough, col: [_c.r, _c.g, _c.b] }
+      });
+    } else {
+      const q = e.group.quaternion;
+      const L = e.laser;
+      const ax = (x, y, z) => _v.set(x, y, z).applyQuaternion(q).toArray();
+      const f = ax(0, 0, 1);
+      const bands = parseSpec(L.spectrum);
+      const span = bands.reduce((s, b) => s + b[2], 0);
+      em.push({
+        type: L.type,
+        power: L.power,
+        radius: L.radius,
+        div: L.div * D2R,
+        angle: L.angle * D2R,
+        count: L.count | 0,
+        blackbody: !!L.blackbody,
+        temp: L.temp || 5500,
+        bands,
+        span,
+        p: [e.group.position.x + f[0] * .4, e.group.position.y + f[1] * .4, e.group.position.z + f[2] * .4],
+        f,
+        u: ax(0, 1, 0),
+        r: ax(1, 0, 0)
+      });
+    }
+  }
+  return {
+    W: filmW,
+    H: filmH,
+    vp,
+    cam: [cp.x, cp.y, cp.z],
+    // Scale pixel solid angle to match portrait camera.zoom
+    io: (filmH * camera.zoom / (2 * Math.tan(camera.fov * D2R / 2))) ** 2,
+    objs,
+    em,
+    sig: cfg.haze,
+    g: cfg.g,
+    far: 80,
+    aa: cfg.aa,
+    fr: planes,
+    maxB: cfg.bounces,
+    maxK: cfg.quality
+  };
+};
+
+const startRender = () => {
+  resizeFilm();
+  redraw();
+  if (!ents.some(e => e.type === "laser")) return;
+  ensureWorkers();
+  const scn = buildPayload();
+  workers.forEach(w => w.postMessage({ type: "init", gen, scene: scn }));
+  running = true;
+  lastStart = performance.now();
+  lastT = lastStart;
+  lastN = 0;
+};
+
+setInterval(() => {
+  const now = performance.now();
+  const dt = (now - lastT) / 1000;
+  if (dt > 0 && running) rate = rate * .6 + (totalN - lastN) / dt * .4;
+  lastN = totalN;
+  lastT = now;
+  $("#hud").textContent = ents.some(e => e.type === "laser") ? `${fmtN(totalN)} photons · ${fmtN(rate)}/s` : "Add a laser to start";
+}, 250);
+
+const MAX_PX = 4e6;
+let lastW = 0;
+let lastH = 0;
+let lastPr = 0;
+let prevT = performance.now();
+const resize = () => {
+  const w = innerWidth;
+  const h = innerHeight;
+  const pr = clamp(Math.min(devicePixelRatio * cfg.res, Math.sqrt(MAX_PX / (w * h))), .25, 8);
+  if (w === lastW && h === lastH && pr === lastPr) return;
+  lastW = w;
+  lastH = h;
+  lastPr = pr;
+  renderer.setPixelRatio(pr);
+  renderer.setSize(w, h, false);
+  const aspect = w / h;
+  camera.fov = cfg.fov;
+  camera.aspect = aspect;
+  camera.zoom = aspect <= 1 ? aspect : 1;
+  camera.updateProjectionMatrix();
+  invalidate();
+};
+const watchDpr = () => matchMedia(`(resolution:${devicePixelRatio}dppx)`).addEventListener("change", () => {
+  resize();
+  watchDpr();
+}, { once: true });
+
+const renderFrame = () => {
+  renderer.clear();
+  if (mode !== "render") renderer.render(scene, camera);
+  if (!filmStale && filmTex && totalN > 0) {
+    qmat.uniforms.k.value = kn * Math.pow(2, cfg.bias) / totalN;
+    renderer.render(qscene, qcam);
+  }
+};
+
+const loop = t => {
+  const dt = Math.min(.1, (t - prevT) / 1000);
+  prevT = t;
+  if (focusLeft) {
+    const d = focusLeft.clone().multiplyScalar(1 - Math.exp(-dt * 12));
+    orbit.target.add(d);
+    camera.position.add(d);
+    focusLeft.sub(d);
+    filmStale = true;
+    redraw();
+    if (focusLeft.lengthSq() < 1e-6) {
+      focusLeft = null;
+      invalidate();
+    }
+  }
+  if (dirty) {
+    dirty = false;
+    renderFrame();
+  }
+  requestAnimationFrame(loop);
+};
+
+const setMode = m => {
+  if (m === mode) return;
+  mode = m;
+  document.body.dataset.mode = m;
+  $$("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  updateGizmo();
+  syncBias();
+};
+
+const exportPng = () => {
+  const helper = tc.getHelper();
+  const keepGrid = grid.visible;
+  const keepHelper = helper.visible;
+  const keepSel = sel;
+  grid.visible = false;
+  helper.visible = false;
+  sel = null;
+  ents.forEach(restyle);
+  renderFrame();
+  canvas.toBlob(b => download(b, fileName.replace(/\.[^.]+$/, "") + ".png"));
+  grid.visible = keepGrid;
+  helper.visible = keepHelper;
+  sel = keepSel;
+  ents.forEach(restyle);
+  toast("PNG exported");
+};
+
+const exportExr = half => {
+  if (!acc || !totalN || filmStale) {
+    toast("Nothing to export");
+    return;
+  }
+  const W = filmW;
+  const H = filmH;
+  const bpc = half ? 2 : 4;
+  const k = kn * Math.pow(2, cfg.bias) / totalN;
+  const f32Buf = new ArrayBuffer(4);
+  const f32View = new Float32Array(f32Buf);
+  const u32View = new Uint32Array(f32Buf);
+  const f16 = v => {
+    f32View[0] = v;
+    const x = u32View[0];
+    const s = (x >> 16) & 0x8000;
+    const e = ((x >> 23) & 0xff) - 112;
+    const m = x & 0x7fffff;
+    if (e <= 0) {
+      if (e < -10) return s;
+      const shift = 14 - e;
+      const sig = m | 0x800000;
+      let hm = sig >> shift;
+      const rem = sig & ((1 << shift) - 1);
+      const mid = 1 << (shift - 1);
+      if (rem > mid || (rem === mid && (hm & 1))) hm++;
+      return s | hm;
+    }
+    if (e >= 31) {
+      if (e === 143 && m) return s | 0x7e00;
+      return s | 0x7bff;
+    }
+    let hm = m >> 13;
+    const rem = m & 0x1fff;
+    if (rem > 0x1000 || (rem === 0x1000 && (hm & 1))) hm++;
+    const res = (e << 10) + hm;
+    return res >= 0x7c00 ? (s | 0x7bff) : (s | res);
+  };
+  const hdr = [];
+  const putB = (...a) => hdr.push(...a);
+  const putS = s => {
+    for (let i = 0; i < s.length; i++) hdr.push(s.charCodeAt(i));
+    hdr.push(0);
+  };
+  const putI = v => hdr.push(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255);
+  const putF = v => {
+    f32View[0] = v;
+    putI(u32View[0]);
+  };
+  const putAttr = (name, type, fn) => {
+    putS(name);
+    putS(type);
+    const at = hdr.length;
+    putI(0);
+    fn();
+    const sz = hdr.length - at - 4;
+    hdr[at] = sz & 255;
+    hdr[at + 1] = (sz >> 8) & 255;
+    hdr[at + 2] = (sz >> 16) & 255;
+    hdr[at + 3] = (sz >> 24) & 255;
+  };
+  putI(20000630);
+  putI(2);
+  putAttr("channels", "chlist", () => {
+    for (const ch of ["B", "G", "R"]) {
+      putS(ch);
+      putI(half ? 1 : 2);
+      putB(0, 0, 0, 0);
+      putI(1);
+      putI(1);
+    }
+    putB(0);
+  });
+  putAttr("compression", "compression", () => putB(0));
+  putAttr("dataWindow", "box2i", () => {
+    putI(0);
+    putI(0);
+    putI(W - 1);
+    putI(H - 1);
+  });
+  putAttr("displayWindow", "box2i", () => {
+    putI(0);
+    putI(0);
+    putI(W - 1);
+    putI(H - 1);
+  });
+  putAttr("lineOrder", "lineOrder", () => putB(0));
+  putAttr("pixelAspectRatio", "float", () => putF(1));
+  putAttr("screenWindowCenter", "v2f", () => {
+    putF(0);
+    putF(0);
+  });
+  putAttr("screenWindowWidth", "float", () => putF(1));
+  putB(0);
+
+  const hdrLen = hdr.length;
+  const tableEnd = hdrLen + H * 8;
+  const dataBytes = W * 3 * bpc;
+  const lineBytes = 8 + dataBytes;
+  const buf = new ArrayBuffer(tableEnd + H * lineBytes);
+  new Uint8Array(buf, 0, hdrLen).set(hdr);
+  const dv = new DataView(buf);
+  const gOff = W * bpc;
+  const rOff = gOff * 2;
+  for (let y = 0; y < H; y++) {
+    const off = tableEnd + y * lineBytes;
+    dv.setUint32(hdrLen + y * 8, off, true);
+    dv.setInt32(off, y, true);
+    dv.setInt32(off + 4, dataBytes, true);
+    const pos = off + 8;
+    const srcRow = (H - 1 - y) * W * 4;
+    for (let x = 0; x < W; x++) {
+      const p = srcRow + x * 4;
+      const X = acc[p] * k * .9505;
+      const Y = acc[p + 1] * k;
+      const Z = acc[p + 2] * k * 1.089;
+      const r = 3.2406 * X - 1.5372 * Y - .4986 * Z;
+      const g = -.9689 * X + 1.8758 * Y + .0415 * Z;
+      const b = .0557 * X - .204 * Y + 1.057 * Z;
+      const col = x * bpc;
+      if (half) {
+        dv.setUint16(pos + col, f16(b), true);
+        dv.setUint16(pos + gOff + col, f16(g), true);
+        dv.setUint16(pos + rOff + col, f16(r), true);
+      } else {
+        dv.setFloat32(pos + col, b, true);
+        dv.setFloat32(pos + gOff + col, g, true);
+        dv.setFloat32(pos + rOff + col, r, true);
+      }
+    }
+  }
+  download(new Blob([buf], { type: "application/octet-stream" }), fileName.replace(/\.[^.]+$/, "") + ".exr");
+  toast(half ? "EXR (16-bit) exported" : "EXR (32-bit) exported");
+};
+
+const download = (blob, name) => {
+  const a = el("a", { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+};
+const serialize = () => JSON.stringify({
+  app: "photon-laser-lab",
+  v: 1,
+  cfg,
+  camera: { p: camera.position.toArray(), t: orbit.target.toArray() },
+  objects: ents.map(e => ({
+    name: e.name,
+    type: e.type,
+    shape: e.shape,
+    p: e.group.position.toArray(),
+    q: e.group.quaternion.toArray(),
+    s: e.group.scale.toArray(),
+    mat: e.mat,
+    laser: e.laser
+  }))
+}, null, 1);
+const clearScene = () => {
+  select(null);
+  ents.forEach(e => {
+    scene.remove(e.group);
+    disposeGroup(e.group);
+  });
+  ents.length = 0;
+  for (const k in counts) delete counts[k];
+};
+const resetPanels = () => {
+  camera.fov = cfg.fov;
+  camera.updateProjectionMatrix();
+  buildScenePanel();
+  buildRenderPanel();
+  syncToggles();
+  syncBias();
+  modified = false;
+  updateTitle();
+  resize();
+  invalidate();
+};
+const loadScene = txt => {
+  const d = JSON.parse(txt);
+  clearScene();
+  Object.assign(cfg, DEF_CFG, d.cfg || {});
+  (d.objects || []).forEach(o => (o.type === "laser" ? addLaser(o.laser.type, o) : addShape(o.shape, o)));
+  if (d.camera) {
+    camera.position.fromArray(d.camera.p);
+    orbit.target.fromArray(d.camera.t);
+    orbit.update();
+  }
+  resetPanels();
+};
+const writeTo = async h => {
+  const w = await h.createWritable();
+  await w.write(serialize());
+  await w.close();
+  modified = false;
+  updateTitle();
+  toast("Saved");
+};
+const saveAs = async () => {
+  try {
+    if (window.showSaveFilePicker) {
+      fileHandle = await showSaveFilePicker({
+        suggestedName: fileName.replace(/\.[^.]+$/, "") + ".laser.json",
+        types: [{ description: "Laser scene", accept: { "application/json": [".json"] } }]
+      });
+      fileName = fileHandle.name;
+      await writeTo(fileHandle);
+    } else {
+      const n = prompt("File name", fileName.replace(/\.[^.]+$/, "") + ".laser.json");
+      if (!n) return;
+      fileName = n;
+      download(new Blob([serialize()], { type: "application/json" }), n);
+      modified = false;
+      updateTitle();
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") toast("Save failed");
+  }
+};
+const save = () => fileHandle ? writeTo(fileHandle).catch(() => toast("Save failed")) : saveAs();
+const openFile = async () => {
+  if (!window.showOpenFilePicker) return $("#fileIn").click();
+  try {
+    const picked = await showOpenFilePicker({ types: [{ description: "Laser scene", accept: { "application/json": [".json"] } }] });
+    const h = picked[0];
+    loadScene(await (await h.getFile()).text());
+    fileHandle = h;
+    fileName = h.name;
+    updateTitle();
+  } catch (e) {
+    if (e.name !== "AbortError") toast("Could not open file");
+  }
+};
+$("#fileIn").onchange = async ev => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  try {
+    loadScene(await f.text());
+    fileHandle = null;
+    fileName = f.name;
+    updateTitle();
+  } catch {
+    toast("Invalid scene file");
+  }
+  ev.target.value = "";
+};
+const newScene = () => {
+  if (modified && !confirm("Discard unsaved changes?")) return;
+  clearScene();
+  Object.assign(cfg, DEF_CFG);
+  initScene();
+  resetCam();
+  fileHandle = null;
+  fileName = "Untitled";
+  resetPanels();
+};
+
+const menu = $("#menu");
+const addMenu = $("#addMenu");
+const hideMenus = () => {
+  menu.classList.remove("open");
+  addMenu.classList.remove("open");
+};
+const toggleMenu = (m, ev) => {
+  ev.stopPropagation();
+  const was = m.classList.contains("open");
+  hideMenus();
+  if (!was) m.classList.add("open");
+};
+$("#btnFile").onclick = ev => toggleMenu(menu, ev);
+$("#btnAdd").onclick = ev => toggleMenu(addMenu, ev);
+const menuActions = {
+  new: newScene,
+  open: openFile,
+  save,
+  saveas: saveAs,
+  png: exportPng,
+  exr16: () => exportExr(true),
+  exr32: () => exportExr(false)
+};
+menu.onclick = ev => {
+  const a = ev.target.dataset.a;
+  hideMenus();
+  menuActions[a]?.();
+};
+const addAndSelect = ent => {
+  select(ent);
+  if (tool === "select") setTool("translate");
+};
+addMenu.replaceChildren(
+  el("h6", null, "Shapes"),
+  el("div", "g", ...Object.entries(SHAPES).map(([k, v]) => el("button", { textContent: v.label, onclick: () => addAndSelect(addShape(k)) }))),
+  el("h6", null, "Lasers"),
+  ...Object.entries(LASERS).map(([k, v]) => el("button", { textContent: v, onclick: () => addAndSelect(addLaser(k)) }))
+);
+addMenu.onclick = hideMenus;
+document.addEventListener("pointerdown", ev => {
+  if (!ev.target.closest("#menu,#addMenu,#btnAdd,#btnFile")) hideMenus();
+});
+
+const setTool = t => {
+  tool = t;
+  $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t));
+  updateGizmo();
+};
+const syncToggles = () => {
+  $("#btnSnap").classList.toggle("on", cfg.snap);
+  const sp = $("#btnSpace");
+  sp.innerHTML = ico(cfg.local ? "local" : "global");
+  sp.title = "Orientation: " + (cfg.local ? "Local" : "Global");
+  updateGizmo();
+};
+$$("[data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$("#btnSnap").onclick = () => {
+  cfg.snap = !cfg.snap;
+  syncToggles();
+};
+$("#btnSpace").onclick = () => {
+  cfg.local = !cfg.local;
+  syncToggles();
+};
+$("#btnFocus").onclick = focusView;
+$$("#modeSeg button").forEach(b => b.onclick = () => setMode(b.dataset.m));
+$$("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.t));
+$("#btnPanel").onclick = () => $("#btnPanel").classList.toggle("on", !$("#panel").classList.toggle("closed"));
+$("#rbar").append(slider("EV", cfg, "bias", -5, 5, .05, syncBias, true));
+addEventListener("resize", resize);
+
+const toolKeys = { q: "select", w: "translate", e: "rotate", r: "scale" };
+addEventListener("keydown", ev => {
+  const a = document.activeElement;
+  if (/INPUT|SELECT|TEXTAREA/.test(a.tagName) && a.type !== "range") return;
+  const k = ev.key.toLowerCase();
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (mod && k === "s") {
+    ev.preventDefault();
+    ev.shiftKey ? saveAs() : save();
+  } else if (mod && k === "o") {
+    ev.preventDefault();
+    openFile();
+  } else if (mod && k === "d" && sel && mode !== "render") {
+    ev.preventDefault();
+    duplicate(sel);
+  } else if (mod) {
+    return;
+  } else if (k === "escape") {
+    if (mode === "render") setMode("preview");
+    else select(null);
+  } else if (mode === "render") {
+    return;
+  } else if (toolKeys[k]) {
+    setTool(toolKeys[k]);
+  } else if (k === "f") {
+    focusView();
+  } else if ((k === "delete" || k === "backspace") && sel) {
+    if (confirm(`Delete "${sel.name}"?`)) removeEnt(sel);
+  }
+});
+addEventListener("beforeunload", ev => {
+  if (modified) {
+    ev.preventDefault();
+    ev.returnValue = "";
+  }
+});
+
+const quat = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).toArray();
+const initScene = () => {
+  const L = addLaser("pencil", { name: "Laser", p: [-2, 1.75, 0], q: quat(0, Math.PI / 2, 0), s: [1, 1, 1] });
+  L.laser.radius = .03;
+  restyle(L);
+  const S = addShape("sphere", { name: "Sphere", p: [0, 1, 0], q: [0, 0, 0, 1], s: [2, 2, 2] });
+  S.mat = { ...defMat("refractive"), ior: 1.45, B: .05, C: 0 };
+  restyle(S);
+  modified = false;
+  updateTitle();
+};
+
+buildScenePanel();
+buildRenderPanel();
+buildInspector();
+initScene();
+syncToggles();
+resize();
+watchDpr();
+setTool("select");
+ensureWorkers();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
