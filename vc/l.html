@@ -61,7 +61,9 @@ input,select{font:inherit;color:var(--txt);touch-action:manipulation}
 input[type=range]{accent-color:var(--acc);height:18px;touch-action:pan-y}
 .rs input[type=range]{flex:1;min-width:0;margin:0}
 input[type=checkbox]{margin:0;flex:none;accent-color:var(--acc);cursor:pointer}
-input[type=text],input[type=number],select{width:100%;background:var(--fld);border:2px solid transparent;border-radius:7px;padding:4px 6px;outline:none;user-select:auto;-webkit-user-select:auto}
+input[type=text],input[type=number],select{background:var(--fld);border:2px solid transparent;border-radius:7px;padding:4px 6px;outline:none;user-select:auto;-webkit-user-select:auto}
+input[type=text],input[type=number]{width:100%}
+select{width:auto;min-width:52px;max-width:160px;padding:3px 5px}
 input[type=number]{-moz-appearance:textfield;appearance:textfield;font-variant-numeric:tabular-nums}
 input[type=number]::-webkit-inner-spin-button{display:none}
 input.num{width:68px;flex:none;text-align:right;padding:1px 5px}
@@ -230,6 +232,18 @@ let DY = 0;
 let DZ = 1;
 let CB0 = 0;
 let CB1 = 0;
+let JX = 0;
+let JY = 0;
+let JZ = 0;
+
+const jitter = (x, y, z, r) => {
+  const a = TAU * Math.random();
+  const u = 2 * Math.random() - 1;
+  const s = Math.sqrt(1 - u * u) * r;
+  JX = x + s * Math.cos(a);
+  JY = y + s * Math.sin(a);
+  JZ = z + u * r;
+};
 
 const mkCdf = T => {
   const c = new Float32Array(470);
@@ -248,6 +262,156 @@ const mkCdf = T => {
   return c;
 };
 
+const solveCubicReal = (a2, a1, a0) => {
+  const p = a1 - a2 * a2 / 3;
+  const q = (2 * a2 * a2 * a2 - 9 * a2 * a1 + 27 * a0) / 27;
+  const D = q * q * .25 + p * p * p / 27;
+  if (D >= 0) {
+    const sD = Math.sqrt(D);
+    return Math.cbrt(-q * .5 + sD) + Math.cbrt(-q * .5 - sD) - a2 / 3;
+  }
+  const phi = Math.acos(Math.max(-1, Math.min(1, (-q * .5) / Math.sqrt(-(p * p * p) / 27))));
+  return 2 * Math.sqrt(-p / 3) * Math.cos(phi / 3) - a2 / 3;
+};
+
+const hitTorusLocal = (lx, ly, lz, ax, ay, az, R, r) => {
+  let t0 = -Infinity;
+  let t1 = Infinity;
+  const dims = [[lx, ax, .5], [ly, ay, r], [lz, az, .5]];
+  for (let i = 0; i < 3; i++) {
+    const o = dims[i][0];
+    const d = dims[i][1];
+    const h = dims[i][2];
+    if (Math.abs(d) < 1e-12) {
+      if (Math.abs(o) > h) return null;
+    } else {
+      let ta = (-h - o) / d;
+      let tb = (h - o) / d;
+      if (ta > tb) {
+        const tmp = ta;
+        ta = tb;
+        tb = tmp;
+      }
+      if (ta > t0) t0 = ta;
+      if (tb < t1) t1 = tb;
+      if (t0 > t1) return null;
+    }
+  }
+  if (t1 <= EPS) return null;
+
+  const dl = Math.hypot(ax, ay, az);
+  const ux = ax / dl;
+  const uy = ay / dl;
+  const uz = az / dl;
+  const smid = .5 * (Math.max(0, t0) + t1) * dl;
+  const px = lx + ux * smid;
+  const py = ly + uy * smid;
+  const pz = lz + uz * smid;
+
+  const pd = px * ux + py * uy + pz * uz;
+  const K = px * px + py * py + pz * pz + R * R - r * r;
+  const uxz2 = ux * ux + uz * uz;
+  const pxzu = px * ux + pz * uz;
+  const pxz2 = px * px + pz * pz;
+  const R24 = 4 * R * R;
+
+  const c3 = 4 * pd;
+  const c2 = 4 * pd * pd + 2 * K - R24 * uxz2;
+  const c1 = 4 * pd * K - 2 * R24 * pxzu;
+  const c0 = K * K - R24 * pxz2;
+
+  const a2 = c3 * c3;
+  const p = -.375 * a2 + c2;
+  const q = .125 * a2 * c3 - .5 * c3 * c2 + c1;
+  const rv = -3 * a2 * a2 / 256 + a2 * c2 / 16 - .25 * c3 * c1 + c0;
+
+  const roots = [];
+  const pushQuad = (qb, qc) => {
+    const D = qb * qb - 4 * qc;
+    if (D < 0) return;
+    const s = Math.sqrt(D);
+    roots.push((-qb - s) * .5 - c3 * .25, (-qb + s) * .5 - c3 * .25);
+  };
+
+  if (Math.abs(q) < 1e-11) {
+    const D = p * p - 4 * rv;
+    if (D >= 0) {
+      const s = Math.sqrt(D);
+      const u2a = (-p - s) * .5;
+      const u2b = (-p + s) * .5;
+      if (u2a >= 0) {
+        const su = Math.sqrt(u2a);
+        roots.push(su - c3 * .25, -su - c3 * .25);
+      }
+      if (u2b >= 0) {
+        const su = Math.sqrt(u2b);
+        roots.push(su - c3 * .25, -su - c3 * .25);
+      }
+    }
+  } else {
+    const y = solveCubicReal(-p, -4 * rv, 4 * p * rv - q * q);
+    let s2 = y - p;
+    if (s2 < 0) {
+      if (s2 > -1e-9) s2 = 0;
+      else return null;
+    }
+    const s = Math.sqrt(s2);
+    if (s < 1e-12) {
+      const D = p * p - 4 * rv;
+      if (D >= 0) {
+        const sq = Math.sqrt(D);
+        const u2a = (-p - sq) * .5;
+        const u2b = (-p + sq) * .5;
+        if (u2a >= 0) {
+          const su = Math.sqrt(u2a);
+          roots.push(su - c3 * .25, -su - c3 * .25);
+        }
+        if (u2b >= 0) {
+          const su = Math.sqrt(u2b);
+          roots.push(su - c3 * .25, -su - c3 * .25);
+        }
+      }
+    } else {
+      const qs = q / (2 * s);
+      pushQuad(s, y * .5 - qs);
+      pushQuad(-s, y * .5 + qs);
+    }
+  }
+
+  let bestT = Infinity;
+  for (let i = 0; i < roots.length; i++) {
+    let sp = roots[i];
+    for (let it = 0; it < 6; it++) {
+      const f = (((sp + c3) * sp + c2) * sp + c1) * sp + c0;
+      const fp = ((4 * sp + 3 * c3) * sp + 2 * c2) * sp + c1;
+      if (Math.abs(fp) > 1e-15) sp -= f / fp;
+    }
+    const f = (((sp + c3) * sp + c2) * sp + c1) * sp + c0;
+    if (Math.abs(f) > 1e-7) continue;
+    const t = (smid + sp) / dl;
+    if (t > EPS && t < bestT) bestT = t;
+  }
+  if (!isFinite(bestT)) return null;
+
+  const hx = lx + ax * bestT;
+  const hy = ly + ay * bestT;
+  const hz = lz + az * bestT;
+  const mx = lx + ax * (bestT * .5);
+  const my = ly + ay * (bestT * .5);
+  const mz = lz + az * (bestT * .5);
+  const radM = Math.hypot(mx, mz) - R;
+  INS = radM * radM + my * my < r * r;
+
+  const rad = Math.hypot(hx, hz) || 1e-12;
+  const f = 1 - R / rad;
+  const nx = hx * f;
+  const ny = hy;
+  const nz = hz * f;
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  T = bestT;
+  return [nx / nl, ny / nl, nz / nl];
+};
+
 const inObj = (ob, x, y, z) => {
   const bx = ob.c[0] - x;
   const by = ob.c[1] - y;
@@ -257,6 +421,10 @@ const inObj = (ob, x, y, z) => {
   const lx = m[0] * x + m[4] * y + m[8] * z + m[12];
   const ly = m[1] * x + m[5] * y + m[9] * z + m[13];
   const lz = m[2] * x + m[6] * y + m[10] * z + m[14];
+  if (ob.torus) {
+    const d = Math.hypot(lx, lz) - ob.torus[0];
+    return d * d + ly * ly <= ob.torus[1] * ob.torus[1];
+  }
   for (const p of ob.prims) {
     const k = p[0];
     if (k === 0) {
@@ -266,8 +434,13 @@ const inObj = (ob, x, y, z) => {
       const dy = ly - p[2];
       const dz = lz - p[3];
       if (dx * dx + dy * dy + dz * dz > p[4] * p[4]) return false;
-    } else if (lx * lx + lz * lz > p[4] * p[4]) {
-      return false;
+    } else if (k === 2) {
+      if (lx * lx + lz * lz > p[4] * p[4]) return false;
+    } else {
+      const dx = lx - p[1];
+      const dy = ly - p[2];
+      const dz = lz - p[3];
+      if (dx * dx + dy * dy + dz * dz < p[4] * p[4]) return false;
     }
   }
   return true;
@@ -287,107 +460,170 @@ const hitObj = (ob, ox, oy, oz, dx, dy, dz) => {
   const ax = m[0] * dx + m[4] * dy + m[8] * dz;
   const ay = m[1] * dx + m[5] * dy + m[9] * dz;
   const az = m[2] * dx + m[6] * dy + m[10] * dz;
-  let t0 = -Infinity;
-  let t1 = Infinity;
-  let a0 = 0;
-  let a1 = 0;
-  let a2 = 0;
-  let b0 = 0;
-  let b1 = 0;
-  let b2 = 0;
-  for (const p of ob.prims) {
-    const k = p[0];
-    if (k === 0) {
-      const den = p[1] * ax + p[2] * ay + p[3] * az;
-      const num = p[4] - (p[1] * lx + p[2] * ly + p[3] * lz);
-      if (Math.abs(den) < 1e-12) {
-        if (num < 0) return false;
-        continue;
-      }
-      const t = num / den;
-      if (den < 0) {
-        if (t > t0) {
-          t0 = t;
-          a0 = p[1];
-          a1 = p[2];
-          a2 = p[3];
-        }
-      } else if (t < t1) {
-        t1 = t;
-        b0 = p[1];
-        b1 = p[2];
-        b2 = p[3];
-      }
-    } else if (k === 1) {
-      const px = lx - p[1];
-      const py = ly - p[2];
-      const pz = lz - p[3];
-      const A = ax * ax + ay * ay + az * az;
-      const B = px * ax + py * ay + pz * az;
-      const C = px * px + py * py + pz * pz - p[4] * p[4];
-      const D = B * B - A * C;
-      if (D < 0) return false;
-      const s = Math.sqrt(D);
-      const ta = (-B - s) / A;
-      const tb = (-B + s) / A;
-      const r = p[4];
-      if (ta > t0) {
-        t0 = ta;
-        a0 = (px + ax * ta) / r;
-        a1 = (py + ay * ta) / r;
-        a2 = (pz + az * ta) / r;
-      }
-      if (tb < t1) {
-        t1 = tb;
-        b0 = (px + ax * tb) / r;
-        b1 = (py + ay * tb) / r;
-        b2 = (pz + az * tb) / r;
-      }
-    } else {
-      const A = ax * ax + az * az;
-      const r = p[4];
-      if (A < 1e-12) {
-        if (lx * lx + lz * lz > r * r) return false;
-        continue;
-      }
-      const B = lx * ax + lz * az;
-      const C = lx * lx + lz * lz - r * r;
-      const D = B * B - A * C;
-      if (D < 0) return false;
-      const s = Math.sqrt(D);
-      const ta = (-B - s) / A;
-      const tb = (-B + s) / A;
-      if (ta > t0) {
-        t0 = ta;
-        a0 = (lx + ax * ta) / r;
-        a1 = 0;
-        a2 = (lz + az * ta) / r;
-      }
-      if (tb < t1) {
-        t1 = tb;
-        b0 = (lx + ax * tb) / r;
-        b1 = 0;
-        b2 = (lz + az * tb) / r;
-      }
-    }
-    if (t0 > t1) return false;
-  }
-  if (t1 <= EPS) return false;
   let nx;
   let ny;
   let nz;
-  if (t0 > EPS) {
-    T = t0;
-    nx = a0;
-    ny = a1;
-    nz = a2;
-    INS = false;
+  if (ob.torus) {
+    const n = hitTorusLocal(lx, ly, lz, ax, ay, az, ob.torus[0], ob.torus[1]);
+    if (!n) return false;
+    nx = n[0];
+    ny = n[1];
+    nz = n[2];
   } else {
-    T = t1;
-    nx = b0;
-    ny = b1;
-    nz = b2;
-    INS = true;
+    let t0 = -Infinity;
+    let t1 = Infinity;
+    let a0 = 0;
+    let a1 = 0;
+    let a2 = 0;
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let subs = null;
+    for (const p of ob.prims) {
+      const k = p[0];
+      if (k === 0) {
+        const den = p[1] * ax + p[2] * ay + p[3] * az;
+        const num = p[4] - (p[1] * lx + p[2] * ly + p[3] * lz);
+        if (Math.abs(den) < 1e-12) {
+          if (num < 0) return false;
+          continue;
+        }
+        const t = num / den;
+        if (den < 0) {
+          if (t > t0) {
+            t0 = t;
+            a0 = p[1];
+            a1 = p[2];
+            a2 = p[3];
+          }
+        } else if (t < t1) {
+          t1 = t;
+          b0 = p[1];
+          b1 = p[2];
+          b2 = p[3];
+        }
+      } else if (k === 1) {
+        const px = lx - p[1];
+        const py = ly - p[2];
+        const pz = lz - p[3];
+        const A = ax * ax + ay * ay + az * az;
+        const B = px * ax + py * ay + pz * az;
+        const C = px * px + py * py + pz * pz - p[4] * p[4];
+        const D = B * B - A * C;
+        if (D < 0) return false;
+        const s = Math.sqrt(D);
+        const ta = (-B - s) / A;
+        const tb = (-B + s) / A;
+        const r = p[4];
+        if (ta > t0) {
+          t0 = ta;
+          a0 = (px + ax * ta) / r;
+          a1 = (py + ay * ta) / r;
+          a2 = (pz + az * ta) / r;
+        }
+        if (tb < t1) {
+          t1 = tb;
+          b0 = (px + ax * tb) / r;
+          b1 = (py + ay * tb) / r;
+          b2 = (pz + az * tb) / r;
+        }
+      } else if (k === 2) {
+        const A = ax * ax + az * az;
+        const r = p[4];
+        if (A < 1e-12) {
+          if (lx * lx + lz * lz > r * r) return false;
+          continue;
+        }
+        const B = lx * ax + lz * az;
+        const C = lx * lx + lz * lz - r * r;
+        const D = B * B - A * C;
+        if (D < 0) return false;
+        const s = Math.sqrt(D);
+        const ta = (-B - s) / A;
+        const tb = (-B + s) / A;
+        if (ta > t0) {
+          t0 = ta;
+          a0 = (lx + ax * ta) / r;
+          a1 = 0;
+          a2 = (lz + az * ta) / r;
+        }
+        if (tb < t1) {
+          t1 = tb;
+          b0 = (lx + ax * tb) / r;
+          b1 = 0;
+          b2 = (lz + az * tb) / r;
+        }
+      } else {
+        const px = lx - p[1];
+        const py = ly - p[2];
+        const pz = lz - p[3];
+        const A = ax * ax + ay * ay + az * az;
+        const B = px * ax + py * ay + pz * az;
+        const C = px * px + py * py + pz * pz - p[4] * p[4];
+        const D = B * B - A * C;
+        if (D > 0) {
+          const s = Math.sqrt(D);
+          if (!subs) subs = [];
+          subs.push([(-B - s) / A, (-B + s) / A, p[1], p[2], p[3], p[4]]);
+        }
+      }
+      if (t0 > t1) return false;
+    }
+    if (t1 <= EPS) return false;
+    if (!subs) {
+      if (t0 > EPS) {
+        T = t0;
+        nx = a0;
+        ny = a1;
+        nz = a2;
+        INS = false;
+      } else {
+        T = t1;
+        nx = b0;
+        ny = b1;
+        nz = b2;
+        INS = true;
+      }
+    } else {
+      let segs = [[t0, t1, a0, a1, a2, b0, b1, b2]];
+      for (const h of subs) {
+        const ha = h[0], hb = h[1], cx = h[2], cy = h[3], cz = h[4], hr = h[5];
+        const nxt = [];
+        for (const s of segs) {
+          const s0 = s[0], s1 = s[1];
+          if (hb <= s0 || ha >= s1) {
+            nxt.push(s);
+            continue;
+          }
+          if (ha > s0) nxt.push([s0, ha, s[2], s[3], s[4], -(lx + ax * ha - cx) / hr, -(ly + ay * ha - cy) / hr, -(lz + az * ha - cz) / hr]);
+          if (hb < s1) nxt.push([hb, s1, -(lx + ax * hb - cx) / hr, -(ly + ay * hb - cy) / hr, -(lz + az * hb - cz) / hr, s[5], s[6], s[7]]);
+        }
+        segs = nxt;
+        if (!segs.length) return false;
+      }
+      segs.sort((a, b) => a[0] - b[0]);
+      let found = false;
+      for (const s of segs) {
+        if (s[1] <= EPS) continue;
+        if (s[0] > EPS) {
+          T = s[0];
+          nx = s[2];
+          ny = s[3];
+          nz = s[4];
+          INS = false;
+          found = true;
+          break;
+        }
+        T = s[1];
+        nx = s[5];
+        ny = s[6];
+        nz = s[7];
+        INS = true;
+        found = true;
+        break;
+      }
+      if (!found) return false;
+    }
   }
   const wx = m[0] * nx + m[1] * ny + m[2] * nz;
   const wy = m[4] * nx + m[5] * ny + m[6] * nz;
@@ -662,7 +898,7 @@ const trace = () => {
     }
     const tm = bo ? bt : S.far;
     if (S.sig > 0) {
-      if (clipSeg(ox, oy, oz, dx, dy, dz, tm)) seg(ox, oy, oz, dx, dy, dz, CB0, CB1, fl, cX, cY, cZ);
+      if ((bo || S.escape) && clipSeg(ox, oy, oz, dx, dy, dz, tm)) seg(ox, oy, oz, dx, dy, dz, CB0, CB1, fl, cX, cY, cZ);
       fl *= Math.exp(-S.sig * tm);
     }
     if (!bo) break;
@@ -677,6 +913,7 @@ const trace = () => {
       c = -c;
     }
     const m = bo.mat;
+    const rg = m.rough;
     if (m.k === 0) {
       let n1 = 1;
       let n2 = 1;
@@ -696,8 +933,26 @@ const trace = () => {
         n1 = cur ? ior(cur.mat, l2, l4) : 1;
         n2 = ior(m, l2, l4);
       }
+      let mnx = nx;
+      let mny = ny;
+      let mnz = nz;
+      let mc = c;
+      if (rg > 0) {
+        jitter(nx, ny, nz, rg * .75);
+        const l = Math.hypot(JX, JY, JZ) || 1;
+        const tx = JX / l;
+        const ty = JY / l;
+        const tz = JZ / l;
+        const tc = dx * tx + dy * ty + dz * tz;
+        if (tc < -1e-4) {
+          mnx = tx;
+          mny = ty;
+          mnz = tz;
+          mc = tc;
+        }
+      }
       const eta = n1 / n2;
-      const cosI = -c;
+      const cosI = -mc;
       const s2 = eta * eta * (1 - cosI * cosI);
       let refl = true;
       if (s2 < 1) {
@@ -706,21 +961,35 @@ const trace = () => {
         const rp = (n2 * cosI - n1 * ct) / (n2 * cosI + n1 * ct);
         if (Math.random() >= (rs * rs + rp * rp) * .5) {
           const q = eta * cosI - ct;
-          dx = eta * dx + q * nx;
-          dy = eta * dy + q * ny;
-          dz = eta * dz + q * nz;
-          refl = false;
-          if (ins) stk.pop();
-          else {
-            stk.push(bo);
-            fl *= rf(lam, m.col);
+          const ndx = eta * dx + q * mnx;
+          const ndy = eta * dy + q * mny;
+          const ndz = eta * dz + q * mnz;
+          if (ndx * nx + ndy * ny + ndz * nz < -1e-4) {
+            dx = ndx;
+            dy = ndy;
+            dz = ndz;
+            refl = false;
+            if (ins) stk.pop();
+            else {
+              stk.push(bo);
+              fl *= rf(lam, m.col);
+            }
           }
         }
       }
       if (refl) {
-        dx -= 2 * c * nx;
-        dy -= 2 * c * ny;
-        dz -= 2 * c * nz;
+        const rdx = dx - 2 * mc * mnx;
+        const rdy = dy - 2 * mc * mny;
+        const rdz = dz - 2 * mc * mnz;
+        if (rdx * nx + rdy * ny + rdz * nz > 1e-4) {
+          dx = rdx;
+          dy = rdy;
+          dz = rdz;
+        } else {
+          dx -= 2 * c * nx;
+          dy -= 2 * c * ny;
+          dz -= 2 * c * nz;
+        }
       }
       if (fl < 1e-4) break;
     } else {
@@ -730,7 +999,6 @@ const trace = () => {
       const rx = dx - 2 * c * nx;
       const ry = dy - 2 * c * ny;
       const rz = dz - 2 * c * nz;
-      const rg = m.rough;
       if (rg <= 0) {
         dx = rx;
         dy = ry;
@@ -740,23 +1008,12 @@ const trace = () => {
       } else {
         deposit(ox, oy, oz, nx, ny, nz, al * rg, fl, cX, cY, cZ);
         if (Math.random() > al) break;
-        const a = TAU * Math.random();
-        const z = 2 * Math.random() - 1;
-        const s = Math.sqrt(1 - z * z);
         const t = rg * rg;
-        let hx = rx + (nx - rx) * t + s * Math.cos(a) * rg;
-        let hy = ry + (ny - ry) * t + s * Math.sin(a) * rg;
-        let hz = rz + (nz - rz) * t + z * rg;
-        const l = Math.hypot(hx, hy, hz);
-        if (l > 1e-8) {
-          hx /= l;
-          hy /= l;
-          hz /= l;
-        } else {
-          hx = nx;
-          hy = ny;
-          hz = nz;
-        }
+        jitter(rx + (nx - rx) * t, ry + (ny - ry) * t, rz + (nz - rz) * t, rg);
+        const l = Math.hypot(JX, JY, JZ);
+        let hx = l > 1e-8 ? JX / l : nx;
+        let hy = l > 1e-8 ? JY / l : ny;
+        let hz = l > 1e-8 ? JZ / l : nz;
         const dn = hx * nx + hy * ny + hz * nz;
         if (dn < 0) {
           hx -= 2 * dn * nx;
@@ -817,7 +1074,7 @@ ch.port1.onmessage = () => {
 onmessage = ({ data: d }) => {
   if (d.type === "init") {
     S = d.scene;
-    S.objs = S.objs.map(o => ({ ...o, prims: SH[o.shape] }));
+    S.objs = S.objs.map(o => ({ ...o, prims: o.prims || SH[o.shape] }));
     S.occ = S.objs.filter(o => o.mat.k !== 0);
     // Sort largest-first so nested media initialize outer-to-inner
     S.ref = S.objs.filter(o => o.mat.k === 0).sort((a, b) => b.vol - a.vol);
@@ -877,7 +1134,7 @@ const counts = {};
 const nextName = l => `${l} ${(counts[l] = (counts[l] || 0) + 1)}`;
 const ACC = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#7c6cff").getHex();
 
-const DEF_CFG = { fov: 45, haze: .06, g: .4, bounces: 10, res: 1, quality: 14, auto: true, bias: 0, aa: false, snap: true, local: false };
+const DEF_CFG = { fov: 45, haze: .06, g: .4, bounces: 10, res: 1, quality: 14, auto: true, bias: 0, aa: false, snap: true, local: false, escape: true };
 const cfg = { ...DEF_CFG };
 const ents = [];
 
@@ -899,24 +1156,64 @@ tc.size = .8;
 const orbit = new OrbitControls(camera, canvas);
 orbit.maxPolarAngle = Math.PI * .98;
 const resetCam = () => {
-  camera.position.set(0, 1, 9);
-  orbit.target.set(0, 1, 0);
+  camera.position.set(0, 0, 9);
+  orbit.target.set(0, 0, 0);
   orbit.update();
 };
 resetCam();
 
 const sun = new THREE.DirectionalLight(0xffffff, .55);
 sun.position.set(5, 10, 6);
-const grid = new THREE.GridHelper(16, 16, 0x3a3a42, 0x24242a);
-grid.position.y = .002;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x303038, .4), sun, grid, tc.getHelper());
+scene.add(new THREE.HemisphereLight(0xffffff, 0x303038, .4), sun, tc.getHelper());
 
 let dirty = true;
 const redraw = () => {
   dirty = true;
 };
+
+const ptrs = new Set();
+let tcPtrId = null;
+let lastDownId = null;
+addEventListener("pointerdown", ev => {
+  if (ev.target !== canvas) return;
+  ptrs.add(ev.pointerId);
+  if (tcPtrId !== null && ev.pointerId !== tcPtrId) {
+    ev.stopImmediatePropagation();
+    return;
+  }
+  if (tcPtrId === null && ptrs.size > 1) tc.enabled = false;
+  lastDownId = ev.pointerId;
+}, true);
+addEventListener("pointermove", ev => {
+  if (tcPtrId !== null && ev.pointerId !== tcPtrId) ev.stopImmediatePropagation();
+}, true);
+const endPtr = ev => {
+  const had = ptrs.delete(ev.pointerId);
+  if (tcPtrId !== null && ev.pointerId !== tcPtrId) {
+    if (had) ev.stopImmediatePropagation();
+    return;
+  }
+  if (ev.type === "pointercancel" && ev.pointerId === tcPtrId) {
+    tcPtrId = null;
+    orbit.enabled = true;
+  }
+  if (!ptrs.size) {
+    tc.enabled = true;
+    tcPtrId = null;
+  }
+};
+addEventListener("pointerup", endPtr, true);
+addEventListener("pointercancel", endPtr, true);
+addEventListener("blur", () => {
+  ptrs.clear();
+  tcPtrId = null;
+  tc.enabled = true;
+  orbit.enabled = true;
+});
+
 tc.addEventListener("dragging-changed", e => {
   orbit.enabled = !e.value;
+  tcPtrId = e.value ? lastDownId : null;
 });
 tc.addEventListener("objectChange", () => {
   syncXf();
@@ -986,21 +1283,105 @@ const laserRgb = L => {
   return [clamp(r / m, 0, 1), clamp(g / m, 0, 1), clamp(b / m, 0, 1)];
 };
 
-const lensGeo = () => {
-  const c = .7;
-  const a = Math.sqrt(1 - c * c);
+const DEF_PARAMS = {
+  lens: () => ({ c1: .75, c2: .75, thick: .08 }),
+  torus: () => ({ tube: .36 })
+};
+const LENS_PRESETS = [
+  ["", "Custom", null],
+  ["biconvex", "Biconvex", { c1: .75, c2: .75, thick: .08 }],
+  ["plano-cx", "Plano-Convex", { c1: .85, c2: 0, thick: .08 }],
+  ["biconcave", "Biconcave", { c1: -.85, c2: -.85, thick: .08 }],
+  ["plano-cv", "Plano-Concave", { c1: -.85, c2: 0, thick: .08 }],
+  ["meniscus", "Meniscus", { c1: .9, c2: -.5, thick: .08 }]
+];
+
+const lensMetrics = p => {
+  const c1 = clamp(p?.c1 ?? .75, -1, 1);
+  const c2 = clamp(p?.c2 ?? .75, -1, 1);
+  const thick = clamp(p?.thick ?? .08, .02, .6);
+  const Rmin = .54;
+  const relTop = r => {
+    if (Math.abs(c1) <= 1e-4) return 0;
+    const R = Rmin / Math.abs(c1);
+    const dz = Math.sqrt(R * R - r * r) - R;
+    return c1 > 0 ? dz : -dz;
+  };
+  const relBot = r => {
+    if (Math.abs(c2) <= 1e-4) return 0;
+    const R = Rmin / Math.abs(c2);
+    const dz = Math.sqrt(R * R - r * r) - R;
+    return c2 > 0 ? -dz : dz;
+  };
+  let minDiff = Infinity;
+  for (let i = 0; i <= 40; i++) {
+    const r = (i / 40) * .5;
+    minDiff = Math.min(minDiff, relTop(r) - relBot(r));
+  }
+  const shift = (thick - minDiff) * .5;
+  return { c1, c2, thick, Rmin, shift, relTop, relBot };
+};
+
+const lensPrims = p => {
+  const { c1, c2, Rmin, shift } = lensMetrics(p);
+  const yTop0 = shift;
+  const yBot0 = -shift;
+  const prims = [[2, 0, 0, 0, .5]];
+  if (Math.abs(c1) <= 1e-4) {
+    prims.push([0, 0, 1, 0, yTop0]);
+  } else if (c1 > 0) {
+    const R1 = Rmin / c1;
+    const yc1 = yTop0 - R1;
+    prims.push([1, 0, yc1, 0, R1], [0, 0, -1, 0, -yc1]);
+  } else {
+    const R1 = Rmin / -c1;
+    const yc1 = yTop0 + R1;
+    const yRim1 = yc1 - Math.sqrt(R1 * R1 - .25);
+    prims.push([0, 0, 1, 0, yRim1], [3, 0, yc1, 0, R1]);
+  }
+  if (Math.abs(c2) <= 1e-4) {
+    prims.push([0, 0, -1, 0, -yBot0]);
+  } else if (c2 > 0) {
+    const R2 = Rmin / c2;
+    const yc2 = yBot0 + R2;
+    prims.push([1, 0, yc2, 0, R2], [0, 0, 1, 0, yc2]);
+  } else {
+    const R2 = Rmin / -c2;
+    const yc2 = yBot0 - R2;
+    const yRim2 = yc2 + Math.sqrt(R2 * R2 - .25);
+    prims.push([0, 0, -1, 0, -yRim2], [3, 0, yc2, 0, R2]);
+  }
+  return prims;
+};
+
+const lensGeo = (p = DEF_PARAMS.lens()) => {
+  const { shift, relTop, relBot } = lensMetrics(p);
   const N = 24;
   const pts = [];
   for (let i = 0; i <= N; i++) {
-    const r = a * i / N;
-    pts.push(new THREE.Vector2(r, -c + Math.sqrt(1 - r * r)));
+    const r = (i / N) * .5;
+    pts.push(new THREE.Vector2(r, shift + relTop(r)));
   }
   for (let i = N; i >= 0; i--) {
-    const r = a * i / N;
-    pts.push(new THREE.Vector2(r, c - Math.sqrt(1 - r * r)));
+    const r = (i / N) * .5;
+    pts.push(new THREE.Vector2(r, -shift + relBot(r)));
   }
-  return new THREE.LatheGeometry(pts, 64);
+  const geo = new THREE.LatheGeometry(pts, 64);
+  geo.computeVertexNormals();
+  return geo;
 };
+
+const torusMetrics = (p = DEF_PARAMS.torus()) => {
+  const tube = clamp(p?.tube ?? .36, .04, .98);
+  const r = .25 * tube;
+  return [.5 - r, r];
+};
+
+const torusGeo = (p = DEF_PARAMS.torus()) => {
+  const [R, r] = torusMetrics(p);
+  return new THREE.TorusGeometry(R, r, 24, 56).rotateX(Math.PI / 2);
+};
+
 const halfGeo = () => {
   const s = new THREE.Shape();
   s.moveTo(-.5, 0);
@@ -1011,11 +1392,12 @@ const halfGeo = () => {
 const SHAPES = {
   box: { label: "Cube", geo: () => new THREE.BoxGeometry(1, 1, 1), mat: ["reflective", 1, "#e6e6e6"] },
   sphere: { label: "Sphere", geo: () => new THREE.SphereGeometry(.5, 48, 32), mat: ["refractive"] },
-  cylinder: { label: "Cylinder", geo: () => new THREE.CylinderGeometry(.5, .5, 1, 48), mat: ["reflective", .15, "#cfd3da"] },
+  cylinder: { label: "Cylinder", geo: () => new THREE.CylinderGeometry(.5, .5, 1, 48), mat: ["reflective", 0, "#cfd3da"] },
   prism: { label: "Prism", geo: () => new THREE.CylinderGeometry(.6, .6, 1, 3), mat: ["refractive"] },
   lens: { label: "Lens", geo: lensGeo, mat: ["refractive"] },
   half: { label: "Half cylinder", geo: halfGeo, mat: ["refractive"] },
-  pyramid: { label: "Pyramid", geo: () => new THREE.ConeGeometry(.70711, 1, 4).rotateY(Math.PI / 4), mat: ["reflective", 1, "#e6e6e6"] }
+  pyramid: { label: "Pyramid", geo: () => new THREE.ConeGeometry(.70711, 1, 4).rotateY(Math.PI / 4), mat: ["reflective", 1, "#e6e6e6"] },
+  torus: { label: "Torus", geo: torusGeo, mat: ["refractive"] }
 };
 const LASERS = { pencil: "Pencil beam", wide: "Wide collimated", line: "Line fan", cone: "Cone", grid: "Dot grid", ring: "Ring" };
 const PRESETS = {
@@ -1027,7 +1409,7 @@ const PRESETS = {
   "Polycarbonate": [1.556, .0102, 0]
 };
 const MAT_ID = { refractive: 0, reflective: 1 };
-const defMat = (k, rough = .15, color) => ({
+const defMat = (k, rough = 0, color) => ({
   k,
   ior: 1.5046,
   B: .00424,
@@ -1039,7 +1421,7 @@ const laserDef = t => ({
   type: t,
   power: 1,
   radius: t === "wide" ? .6 : .02,
-  div: .02,
+  div: 0,
   angle: t === "line" ? 40 : 30,
   count: 5,
   blackbody: false,
@@ -1051,13 +1433,31 @@ const makeEdges = geo => new THREE.LineSegments(
   new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .18 })
 );
 
+const snapHalf = v => Math.round(v * 2) / 2;
+const spawnPos = () => {
+  const bx = snapHalf(orbit.target.x);
+  const by = snapHalf(orbit.target.y);
+  const bz = snapHalf(orbit.target.z);
+  const free = (x, y, z) => !ents.some(e => Math.hypot(e.group.position.x - x, e.group.position.y - y, e.group.position.z - z) < .45);
+  if (free(bx, by, bz)) return [bx, by, bz];
+  for (let ring = 1; ring <= 6; ring++) {
+    for (let dx = -ring; dx <= ring; dx++) {
+      for (let dz = -ring; dz <= ring; dz++) {
+        if (Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
+        const x = bx + dx * .5;
+        const z = bz + dz * .5;
+        if (free(x, by, z)) return [x, by, z];
+      }
+    }
+  }
+  return [bx, by, bz];
+};
+
 const register = (e, s) => {
   const g = e.group;
-  if (s.p) {
-    g.position.fromArray(s.p);
-    g.quaternion.fromArray(s.q);
-    g.scale.fromArray(s.s);
-  }
+  if (s.p) g.position.fromArray(s.p);
+  if (s.q) g.quaternion.fromArray(s.q);
+  if (s.s) g.scale.fromArray(s.s);
   g.userData.ent = e;
   scene.add(g);
   ents.push(e);
@@ -1068,7 +1468,8 @@ const register = (e, s) => {
 };
 const addShape = (shape, s = {}) => {
   const spec = SHAPES[shape];
-  const geo = spec.geo();
+  const params = DEF_PARAMS[shape] ? { ...DEF_PARAMS[shape](), ...s.params } : null;
+  const geo = spec.geo(params);
   const mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ side: THREE.DoubleSide }));
   const edges = makeEdges(geo);
   const group = new THREE.Group();
@@ -1078,11 +1479,12 @@ const addShape = (shape, s = {}) => {
     name: s.name || nextName(spec.label),
     type: "shape",
     shape,
+    params,
     group,
     mesh,
     edges,
-    mat: s.mat || defMat(spec.mat[0], spec.mat[1], spec.mat[2])
-  }, s);
+    mat: { ...defMat(spec.mat[0], spec.mat[1], spec.mat[2]), ...s.mat }
+  }, { ...s, p: s.p || spawnPos() });
 };
 const addLaser = (type = "pencil", s = {}) => {
   const bg = new THREE.BoxGeometry(.34, .34, .7);
@@ -1115,10 +1517,10 @@ const restyle = e => {
     M.emissive.setHex(on ? ACC : 0);
     M.emissiveIntensity = on ? .45 : 0;
     M.transparent = glass;
-    M.opacity = glass ? (on ? .28 : .12) : 1;
+    M.opacity = glass ? (on ? .28 + m.rough * .14 : .12 + m.rough * .18) : 1;
     M.depthWrite = !glass;
-    M.shininess = glass ? 100 : 130 * (1 - m.rough) + 5;
-    const sp = glass ? 1 : .8 * (1 - m.rough) + .05;
+    M.shininess = 130 * (1 - m.rough) + 5;
+    const sp = (glass ? 1 : .8) * (1 - m.rough) + .05;
     M.specular.setRGB(sp, sp, sp);
     M.needsUpdate = true;
   } else {
@@ -1169,7 +1571,9 @@ const duplicate = e => {
     s: e.group.scale.toArray()
   };
   s.p[0] += .6;
-  select(e.type === "laser" ? addLaser(e.laser.type, { ...s, laser: { ...e.laser } }) : addShape(e.shape, { ...s, mat: { ...e.mat } }));
+  select(e.type === "laser"
+    ? addLaser(e.laser.type, { ...s, laser: { ...e.laser } })
+    : addShape(e.shape, { ...s, ...(e.params ? { params: { ...e.params } } : {}), mat: { ...e.mat } }));
 };
 
 let focusLeft = null;
@@ -1190,7 +1594,7 @@ canvas.addEventListener("pointerdown", ev => {
   down = { x: ev.clientX, y: ev.clientY, axis: tc.axis };
 });
 canvas.addEventListener("pointerup", ev => {
-  if (!down || mode === "render") return;
+  if (!down || mode === "render" || ptrs.size) return;
   if (!down.axis && !tc.dragging && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) < 6) {
     ptr.set(ev.clientX / innerWidth * 2 - 1, -(ev.clientY / innerHeight) * 2 + 1);
     raycaster.setFromCamera(ptr, camera);
@@ -1342,7 +1746,49 @@ const buildInspector = () => {
   const items = [nm, el("h5", null, "Transform"), xfRow("Pos", .1), xfRow("Rot", 5)];
   if (sel.type === "shape") items.push(xfRow("Scl", .1));
   const re = () => changed(true);
+  const rebuildGeo = () => {
+    const geo = SHAPES[sel.shape].geo(sel.params);
+    sel.mesh.geometry.dispose();
+    sel.mesh.geometry = geo;
+    sel.edges.geometry.dispose();
+    sel.edges.geometry = new THREE.EdgesGeometry(geo, 28);
+    changed();
+  };
   if (sel.type === "shape") {
+    if (sel.shape === "lens") {
+      const p = sel.params;
+      const hit = LENS_PRESETS.find(([, , v]) => v && Math.abs(v.c1 - p.c1) < 1e-3 && Math.abs(v.c2 - p.c2) < 1e-3 && Math.abs(v.thick - p.thick) < 1e-3);
+      const prRow = choose("Preset", LENS_PRESETS.map(([id, label]) => [id, label]), hit ? hit[0] : "", id => {
+        const found = LENS_PRESETS.find(x => x[0] === id);
+        if (found && found[2]) {
+          Object.assign(p, found[2]);
+          rebuildGeo();
+          buildInspector();
+        }
+      });
+      const prSel = prRow.querySelector("select");
+      items.push(
+        el("h5", null, "Lens"),
+        prRow,
+        slider("Front curve", p, "c1", -1, 1, .02, () => {
+          prSel.value = "";
+          rebuildGeo();
+        }),
+        slider("Back curve", p, "c2", -1, 1, .02, () => {
+          prSel.value = "";
+          rebuildGeo();
+        }),
+        slider("Thickness", p, "thick", .02, .6, .01, () => {
+          prSel.value = "";
+          rebuildGeo();
+        })
+      );
+    } else if (sel.shape === "torus") {
+      items.push(
+        el("h5", null, "Torus"),
+        slider("Tube ratio", sel.params, "tube", .04, .98, .02, rebuildGeo)
+      );
+    }
     const m = sel.mat;
     items.push(
       el("h5", null, "Material"),
@@ -1350,11 +1796,12 @@ const buildInspector = () => {
         m.k = k;
         re();
         buildInspector();
-      })
+      }),
+      color("Color", m, "color", re),
+      slider("Roughness", m, "rough", 0, 1, .01, re)
     );
     if (m.k === "refractive") {
       items.push(
-        color("Color", m, "color", re),
         choose("Preset", [["", "Custom"], ...Object.keys(PRESETS).map(k => [k, k])], "", k => {
           if (k) {
             const p = PRESETS[k];
@@ -1370,8 +1817,6 @@ const buildInspector = () => {
         slider("Dispersion C (µm⁴)", m, "C", 0, .005, .00001, re),
         el("p", "hint", "n(λ) = A + B/λ² + C/λ⁴ with λ in micrometres.")
       );
-    } else {
-      items.push(color("Color", m, "color", re), slider("Roughness", m, "rough", 0, 1, .01, re));
     }
   } else {
     const L = sel.laser;
@@ -1485,13 +1930,16 @@ const buildScenePanel = () => {
 };
 
 const buildRenderPanel = () => {
+  const resRow = choose("Render scale", [[.5, "0.5"], [1, "1"], [1.5, "1.5"], [2, "2"]], cfg.res, v => {
+    cfg.res = +v;
+    resize();
+  });
+  resRow.querySelector("select").style.width = "56px";
   $("#tab-render").replaceChildren(
     el("h5", null, "Photon mapping"),
-    choose("Render scale", [[.5, "0.5×"], [1, "1×"], [1.5, "1.5×"], [2, "2×"]], cfg.res, v => {
-      cfg.res = +v;
-      resize();
-    }),
+    resRow,
     toggle("Splat anti-aliasing", cfg, "aa", invalidate),
+    toggle("Escaping rays", cfg, "escape", invalidate),
     toggle("Auto exposure", cfg, "auto", redraw),
     slider("Exposure (EV)", cfg, "bias", -5, 5, .05, syncBias),
     slider("Beam samples", cfg, "quality", 4, 32, 1, invalidate)
@@ -1668,6 +2116,8 @@ const buildPayload = () => {
       const r = .9 * Math.max(sx, sy, sz);
       objs.push({
         shape: e.shape,
+        prims: e.shape === "lens" ? lensPrims(e.params) : null,
+        torus: e.shape === "torus" ? torusMetrics(e.params) : null,
         m: Array.from(_m.copy(M).invert().elements),
         c: [me[12], me[13], me[14]],
         r2: r * r,
@@ -1712,6 +2162,7 @@ const buildPayload = () => {
     g: cfg.g,
     far: 80,
     aa: cfg.aa,
+    escape: !!cfg.escape,
     fr: planes,
     maxB: cfg.bounces,
     maxK: cfg.quality
@@ -1760,6 +2211,7 @@ const resize = () => {
   camera.aspect = aspect;
   camera.zoom = aspect <= 1 ? aspect : 1;
   camera.updateProjectionMatrix();
+  tc.size = .8 * Math.max(1, aspect);
   invalidate();
 };
 const watchDpr = () => matchMedia(`(resolution:${devicePixelRatio}dppx)`).addEventListener("change", () => {
@@ -1809,16 +2261,13 @@ const setMode = m => {
 
 const exportPng = () => {
   const helper = tc.getHelper();
-  const keepGrid = grid.visible;
   const keepHelper = helper.visible;
   const keepSel = sel;
-  grid.visible = false;
   helper.visible = false;
   sel = null;
   ents.forEach(restyle);
   renderFrame();
   canvas.toBlob(b => download(b, fileName.replace(/\.[^.]+$/, "") + ".png"));
-  grid.visible = keepGrid;
   helper.visible = keepHelper;
   sel = keepSel;
   ents.forEach(restyle);
@@ -1977,6 +2426,7 @@ const serialize = () => JSON.stringify({
     p: e.group.position.toArray(),
     q: e.group.quaternion.toArray(),
     s: e.group.scale.toArray(),
+    ...(e.params ? { params: { ...e.params } } : {}),
     mat: e.mat,
     laser: e.laser
   }))
@@ -2191,10 +2641,10 @@ addEventListener("beforeunload", ev => {
 
 const quat = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).toArray();
 const initScene = () => {
-  const L = addLaser("pencil", { name: "Laser", p: [-2, 1.75, 0], q: quat(0, Math.PI / 2, 0), s: [1, 1, 1] });
+  const L = addLaser("pencil", { name: "Laser", p: [-2, .75, 0], q: quat(0, Math.PI / 2, 0), s: [1, 1, 1] });
   L.laser.radius = .03;
   restyle(L);
-  const S = addShape("sphere", { name: "Sphere", p: [0, 1, 0], q: [0, 0, 0, 1], s: [2, 2, 2] });
+  const S = addShape("sphere", { name: "Sphere", p: [0, 0, 0], q: [0, 0, 0, 1], s: [2, 2, 2] });
   S.mat = { ...defMat("refractive"), ior: 1.45, B: .05, C: 0 };
   restyle(S);
   modified = false;
