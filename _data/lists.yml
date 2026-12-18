@@ -26,9 +26,11 @@ fractals:
   - /notebooks/wada-basins
   - /notebooks/buddhabrot
   - /notebooks/complex-fractals
+  - /notebooks/polynomial-roots
   - /notebooks/bitmask-fractals
   - /notebooks/p-adic-fractals
-
+  - /notebooks/mandelbulb
+  - /notebooks/vox
 
 math:
   - /notebooks/gaussian-prime-spirals
