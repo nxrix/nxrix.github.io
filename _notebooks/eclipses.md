@@ -1,6 +1,6 @@
 ---
 layout: notebook
-title: Eclipses
+title: "Eclipses"
 notebook: "@nxrix/eclipses"
-thumbnail: https://static.observableusercontent.com/thumbnail/549b3a0c5b0b42247ea6dafa62cd64644f602ad25835c43e8f19d75fa1743bcc.jpg
+thumbnail: "https://static.observableusercontent.com/thumbnail/3342de58c4580c5c9fabac63872c6bdf6db4aa552702df7d91d3c4db6db85bd6.jpg"
 ---
