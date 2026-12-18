@@ -2,6 +2,6 @@
 layout: notebook
 title: "P-Adic Fractals"
 notebook: "@nxrix/p-adic-fractals"
-thumbnail: "https://static.observableusercontent.com/thumbnail/c3fb6cec49ac13eb0c229b02727a4cfba52e28d20674c18d0fbf8a9c45079e5d.jpg"
+thumbnail: "https://static.observableusercontent.com/thumbnail/aa37bd8200262b51053109ce76996fa4e002755048808fe11b002b9acc9c3983.jpg"
 likes: 3
 ---
