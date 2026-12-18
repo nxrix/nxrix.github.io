@@ -21,16 +21,11 @@ try {
 
 if (!notebooks?.length) throw new Error("No notebooks found");
 
-// Create Markdown files
 await mkdir(dir, { recursive: true });
 
 const slugs = new Set();
 
 for (const d of notebooks) {
-  if (
-    d.type !== "notebook_reader" ||
-    d.publish_level !== "public"
-  ) continue;
 
   const slug = d.slug;
   slugs.add(slug);
@@ -67,12 +62,9 @@ for (const d of notebooks) {
   }
 }
 
-// Delete notebooks no longer in Observable
 for (const file of await readdir(dir)) {
   if (!file.endsWith(".md")) continue;
-
   const slug = file.slice(0, -3);
-
   if (!slugs.has(slug)) {
     await unlink(path.join(dir, file));
     console.log("Deleted:", slug);
