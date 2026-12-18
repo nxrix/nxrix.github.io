@@ -1,4 +1,4 @@
-name: Sync Observable notebooks
+name: Sync Observable Notebooks
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Sync notebooks
-        run: node ./github/scripts/sync-observable-notebooks.mjs
+        run: node .github/scripts/sync-observable-notebooks.mjs
 
       - name: Commit and push changes
         run: |
