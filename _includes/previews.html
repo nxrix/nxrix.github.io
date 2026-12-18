@@ -1,38 +1,40 @@
 <div style="display:grid;gap:0.875rem;grid-template-columns:repeat(auto-fill,minmax(160px,5fr));">
+  {% assign notebooks = site.collections | where: "label", "notebooks" | first %}
   {% for item in include.items %}
     {% if item.url %}
-      {% assign url = item.url %}
-      {% assign title = item.title %}
-      {% assign thumbnail = item.thumbnail %}
-      {% assign author = item.author %}
+      {% assign preview_url = item.url %}
+      {% assign preview_title = item.title %}
+      {% assign preview_thumbnail = item.thumbnail %}
+      {% assign preview_author = item.author %}
     {% else %}
-      {% assign preview_page = site.notebooks | where: "url", item | first %}
-      {% if preview_page == nil %}
-        {% assign preview_page = site.pages | where: "url", item | first %}
-      {% endif %}
-      {% assign url = preview_page.url | default: item %}
-      {% assign title = preview_page.title %}
-      {% assign thumbnail = preview_page.thumbnail %}
-      {% assign author = preview_page.author %}
+      {% assign notebook_slug = item | split: "/" | last %}
+      {% assign notebook = notebooks.docs | where: "slug", notebook_slug | first %}
+
+      {% assign preview_url = item %}
+      {% assign preview_title = notebook.title | default: notebook_slug %}
+      {% assign preview_thumbnail = notebook.thumbnail %}
+      {% assign preview_author = notebook.author %}
     {% endif %}
 
-    <a href="{{ url | relative_url }}"
-       title="{{ title }}{% if author %} by {{ author }}{% endif %}"
+    <a href="{{ preview_url | relative_url }}"
+       title="{{ preview_title }}{% if preview_author %} by {{ preview_author }}{% endif %}"
        style="display:inline-flex;flex-direction:column;align-items:start;font:400 0.75rem var(--sans-serif);color:var(--theme-foreground);width:100%">
 
-      {% if thumbnail %}
-        <img alt="{{ title }}" src="{{ thumbnail | relative_url }}" style="
-          border: 1px solid var(--theme-foreground-faintest);
-          border-radius: 4px;
-          box-sizing: border-box;
-          width: 100%;
-          flex: 1;
-          object-fit: cover;
-        ">
+      {% if preview_thumbnail %}
+        <img alt="{{ preview_title }}"
+             src="{{ preview_thumbnail | relative_url }}"
+             style="
+               border:1px solid var(--theme-foreground-faintest);
+               border-radius:4px;
+               box-sizing:border-box;
+               width:100%;
+               flex:1;
+               object-fit:cover;
+             ">
       {% endif %}
 
       <div style="width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:8px">
-        {{ title }}
+        {{ preview_title }}
       </div>
     </a>
   {% endfor %}
