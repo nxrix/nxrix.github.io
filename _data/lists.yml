@@ -1,0 +1,37 @@
+main:
+  - /notebooks/binary-black-holes
+  - /notebooks/eclipses
+
+  - title: Pixel-8
+    description: Web based fantasy console and JavaScript library
+    url: /pixel-8
+    thumbnail: https://nxrix.github.io/assets/images/thumbnails/px8.webp
+
+  - title: Life
+    description: All life-like cellular automaton rules
+    url: /life
+    thumbnail: https://nxrix.github.io/assets/images/thumbnails/life.webp
+
+  - title: XYZINE
+    url: /xyzine
+    thumbnail: https://nxrix.github.io/assets/images/thumbnails/xyzine.webp
+
+
+fractals:
+  - title: Hypercomplex
+    description: A tool for exploring Latin-square 4D hypercomplex fractals
+    url: /hypercomplex
+    thumbnail: https://nxrix.github.io/assets/images/thumbnails/hypercomplex.webp
+
+  - /notebooks/wada-basins
+  - /notebooks/buddhabrot
+  - /notebooks/complex-fractals
+  - /notebooks/bitmask-fractals
+  - /notebooks/p-adic-fractals
+
+
+math:
+  - /notebooks/gaussian-prime-spirals
+  - /notebooks/gilbreaths-conjecture
+  - /notebooks/goldbachs-conjecture
+  - /notebooks/riemann-zeta-function
