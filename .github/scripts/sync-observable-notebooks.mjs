@@ -52,7 +52,7 @@ for (const d of notebooks) {
     `notebook: "@nxrix/${slug}"`,
     description,
     `thumbnail: "https://static.observableusercontent.com/thumbnail/${d.thumbnail}.jpg"`,
-    `likes: ${d.likes}`
+    `likes: ${d.likes}`,
     "---",
     body
   ].filter(Boolean).join("\n") + "\n";
