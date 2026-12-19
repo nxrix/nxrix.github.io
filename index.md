@@ -3,8 +3,8 @@ layout: default
 title: "Home"
 ---
 
-<div id="time-wrap" style="position:relative;display:flex;align-items:center;justify-content:center;width:100%;max-width:780px;height:128px;margin:0 auto calc(16px + 1rem)">
-  <h2 id="time" style="font-family:&quot;Source Serif 4&quot;,Georgia,serif;font-weight:700;font-size:48px;transform:scale(1.25,1);margin:0;white-space:nowrap"></h2>
+<div id="time-wrap" style="position:relative;display:flex;align-items:center;justify-content:center;width:100%;max-width:780px;height:140px;margin:0 auto calc(16px + 1rem)">
+  <h2 id="time" style="transform:scale(1.25,1)"></h2>
   <canvas id="gl" style="display:none;width:100%;height:100%;touch-action:none"></canvas>
 </div>
 
@@ -62,13 +62,13 @@ if (!gl) {
 } else {
   const furConfig = {
     length: 0.19,
-    density: 1.05,
-    ao: 0.85,
+    density: 1.25,
+    ao: 0.90,
     flow: 0.45,
-    hairPx: 1.5,
-    flowPxScale: 14,
+    hairPx: 1.05,
+    flowPxScale: 24,
     coatScale: 1.0,
-    coatTilePx: 180,
+    coatTilePx: 260,
     windStrength: 0.14,
     windSpeed: 1.5
   };
@@ -79,12 +79,14 @@ if (!gl) {
     cellPx: 4
   };
 
-  const linSteps = 12;
+  const linSteps = 16;
   const binSteps = 3;
   const furSize = 256;
-  const furGrid = 64;
+  const furGrid = 128;
   const clumpSize = 64;
   const coatSize = 512;
+  const outerPad = 10;
+  const innerDome = 8;
 
   const ginger = { base: "ebba82", mark: "bd763e", dorsal: "df9f63", width: 0.05, frequency: 0.78 };
   const brown  = { base: "b89e7d", mark: "594b3e", dorsal: "9d8466", width: 0.03, frequency: 0.72 };
@@ -166,10 +168,10 @@ if (!gl) {
     for (let i = 0; i < cells; i++) {
       cx[i] = 0.15 + 0.70 * rnd();
       cy[i] = 0.15 + 0.70 * rnd();
-      cLen[i] = rnd() > 0.45 ? 0.78 + 0.22 * rnd() : 0.52 + 0.28 * rnd();
+      cLen[i] = rnd() > 0.45 ? 0.78 + 0.22 * rnd() : 0.48 + 0.30 * rnd();
       cShade[i] = rnd();
     }
-    const n = furSize * furSize, scale = furGrid / furSize, rMax = 0.78;
+    const n = furSize * furSize, scale = furGrid / furSize, rMax = 0.68;
     const rawH = new Float32Array(n), rawS = new Float32Array(n), rawNx = new Float32Array(n), rawNy = new Float32Array(n);
     for (let py = 0; py < furSize; py++) {
       const gy = py * scale, iy0 = Math.floor(gy);
@@ -184,7 +186,7 @@ if (!gl) {
             const rx = (ix0 + dx) + cx[k] - gx, ry = (iy0 + dy) + cy[k] - gy;
             const d = Math.hypot(rx, ry);
             if (d < rMax) {
-              const cone = cLen[k] * Math.pow(1 - d / rMax, 0.55);
+              const cone = cLen[k] * Math.pow(1 - d / rMax, 0.44);
               if (cone > maxH) { maxH = cone; bS = cShade[k]; bRx = rx; bRy = ry; }
             }
           }
@@ -227,7 +229,7 @@ if (!gl) {
         data[o]     = Math.round(cl * 255);
         data[o + 1] = Math.round(tX(u, v) * 255);
         data[o + 2] = Math.round(tY(u, v) * 255);
-        data[o + 3] = Math.round((0.72 + 0.28 * cl) * 255);
+        data[o + 3] = Math.round((0.56 + 0.44 * cl) * 255);
       }
     }
     const tex = new THREE.DataTexture(data, clumpSize, clumpSize, THREE.RGBAFormat);
@@ -346,6 +348,7 @@ if (!gl) {
     }
   }
 
+  const globalFontFamily = getComputedStyle(timeEl).fontFamily || "\"Source Serif 4\", serif";
   const renderer = new THREE.WebGLRenderer({ canvas, context: gl, ...glOpts });
   renderer.setClearColor(0x000000, 0);
   const bufSize = new THREE.Vector2();
@@ -354,9 +357,13 @@ if (!gl) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   const maskCanvas = document.createElement("canvas");
-  const maskCtx = maskCanvas.getContext("2d");
-  let maskTex = new THREE.CanvasTexture(maskCanvas);
-  let maskDpr = 1;
+  const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
+  let sdfW = 1, sdfH = 1;
+  let inDist = new Float32Array(1);
+  let outDist = new Float32Array(1);
+  let sdField = new Float32Array(1);
+  let maskData = new Uint8Array(4);
+  let maskTex = new THREE.DataTexture(maskData, 1, 1, THREE.RGBAFormat);
   let lastText = "";
 
   const furTex = createFurTex();
@@ -412,29 +419,35 @@ if (!gl) {
 
       void main() {
         vec2 px = gl_FragCoord.xy * uPxScale;
-        float maskAlpha = texture2D(uMaskTex, px / uRes).a;
-        if (maskAlpha < 0.005) {
+        vec2 maskUv = px / uRes;
+        vec4 maskS = texture2D(uMaskTex, maskUv);
+        float sd = maskS.r * ${outerPad + innerDome}.0 - ${outerPad}.0;
+        if (sd < -9.5) {
           gl_FragColor = vec4(0.0);
           return;
         }
 
-        vec4 cl1 = texture2D(uClumpTex, px * (1.0 / 47.0));
+        vec2 shUv = clamp((px + vec2(-1.5, 2.5)) / uRes, vec2(0.0), vec2(1.0));
+        float shSd = texture2D(uMaskTex, shUv).r * ${outerPad + innerDome}.0 - ${outerPad}.0;
+        float shadowAlpha = smoothstep(-7.5, 0.5, shSd) * 0.34;
+
+        vec4 cl1 = texture2D(uClumpTex, px * (1.0 / 83.0));
         vec2 rPx = vec2(0.7986 * px.x - 0.6018 * px.y, 0.6018 * px.x + 0.7986 * px.y);
-        vec4 cl2 = texture2D(uClumpTex, rPx * (1.0 / 79.0) + vec2(0.41, 0.73));
+        vec4 cl2 = texture2D(uClumpTex, rPx * (1.0 / 137.0) + vec2(0.41, 0.73));
         vec4 clS = (cl1 + cl2) * 0.5;
-        float localDensity = uDensity * (0.90 + 0.20 * clS.r);
+        float localDensity = uDensity * (0.86 + 0.24 * clS.r);
 
         vec4 gTex = texture2D(uGroomTex, px * uGroomInvSize);
         vec2 brushDir = (gTex.rg - 0.5) * 2.0 * gTex.a;
-        float wWave = sin(uTime * uWindSpeed - (px.x * 0.016 + px.y * 0.012));
-        float wGust = 0.55 + 0.45 * sin(uTime * (uWindSpeed * 0.43) + px.x * 0.007);
+        float wWave = sin(uTime * uWindSpeed - (px.x * 0.014 + px.y * 0.010));
+        float wGust = 0.55 + 0.45 * sin(uTime * (uWindSpeed * 0.43) + px.x * 0.006);
         vec2 wind = vec2(0.88, -0.47) * (wWave * wGust * uWindStrength);
 
-        vec2 groom = vec2(0.58, 0.30) * uFlow + brushDir * 1.15 + wind;
+        vec2 groom = vec2(0.58, 0.30) * uFlow + brushDir * 0.90 + wind;
         vec2 groomUv = groom * (uFlowPxScale * uFurUvPerPx);
-        vec2 baseUv = px * uFurUvPerPx + (clS.gb - 0.5) * 0.22;
+        vec2 baseUv = px * uFurUvPerPx + (clS.gb - 0.5) * 0.14;
 
-        float hStart = min(0.98, uDensity * 1.08);
+        float hStart = min(0.99, uDensity * 0.92);
         float hStep = (hStart - 0.04) / float(${Math.max(1, linSteps - 1)});
         float hHi = hStart + hStep, hLo = 0.0, tHi = 0.0, tLo = 0.0, prevH = hHi, prevT = 0.0;
         vec4 bestS = vec4(0.0, 0.5, 0.5, 0.5);
@@ -463,8 +476,16 @@ if (!gl) {
           hitH = clamp(hHi + (hLo - hHi) * (d0 / max(d0 + d1, 0.0001)), 0.0, 1.0);
         }
 
-        vec2 coatPx = px - groom * (uFlowPxScale * hitH * hitH * 0.45) + (bestS.g - 0.5) * 2.2;
-        vec2 coatUv = (coatPx - uRes * 0.5) * uCoatUvPerPx + 0.5 + (clS.gb - 0.5) * 0.06;
+        float fringeReach = (bestS.r * 0.72 + clS.r * 0.28) * 4.2;
+        float furAlpha = sd >= 0.0 ? 1.0 : smoothstep(-0.35, 0.60, sd + fringeReach);
+        float outAlpha = furAlpha + (1.0 - furAlpha) * shadowAlpha;
+        if (outAlpha < 0.004) {
+          gl_FragColor = vec4(0.0);
+          return;
+        }
+
+        vec2 coatPx = px - groom * (uFlowPxScale * hitH * hitH * 0.55) + (bestS.g - 0.5) * 4.5;
+        vec2 coatUv = (coatPx - uRes * 0.5) * uCoatUvPerPx + 0.5 + (clS.gb - 0.5) * 0.08;
         vec4 coat = texture2D(uCoatTex, coatUv);
         vec3 col = coat.rgb;
 
@@ -482,25 +503,24 @@ if (!gl) {
           col = mix(col, vec3(0.882, 0.840, 0.768), smoothstep(-14.0, 14.0, edge));
         }
 
-        col *= (0.86 + 0.28 * mix(0.5, bestS.g, smoothstep(0.0, 0.20, hitH))) * mix(0.74, 1.08, hitH);
-        float edgeAo = mix(0.68, 1.0, smoothstep(0.05, 0.75, maskAlpha));
-        float ao = mix(0.32, 1.0, hitH * (1.30 - 0.30 * hitH)) * mix(1.0, clS.a, uClumpAo) * edgeAo;
+        col *= 0.82 + 0.34 * mix(0.5, bestS.g, smoothstep(0.0, 0.16, hitH));
+        float domeH = sqrt(clamp((sd + 2.0) / (${innerDome + 2}.0), 0.0, 1.0));
+        float flankAo = mix(0.58, 1.0, domeH);
+        float ao = mix(0.24, 1.0, hitH * (1.30 - 0.30 * hitH)) * mix(1.0, clS.a, uClumpAo) * flankAo;
 
         const vec3 lightA = vec3(-0.46108, 0.66156, 0.59139);
         const vec3 lightB = vec3(0.62313, -0.58293, 0.52263);
 
-        vec2 fDir = normalize(groom + vec2(0.0001));
-        vec2 fPerp = vec2(-fDir.y, fDir.x);
+        vec2 domeSlope = (maskS.ba - 0.5) * 2.0 * (1.0 - domeH) * 1.15;
         vec2 coneN = (bestS.ba - 0.5) * 2.0;
-        vec2 hairSlope = fPerp * dot(coneN, fPerp) * 0.65 + coneN * 0.22;
-        vec3 hairN = normalize(vec3(hairSlope, 1.0));
+        vec3 hairN = normalize(vec3(domeSlope + coneN * 0.52, 1.0));
         float ndl = dot(hairN, lightA) * 0.5 + 0.5;
         float fill = clamp(dot(hairN, lightB) * 0.5 + 0.5, 0.0, 1.0);
 
-        vec3 lit = col * (vec3(0.16, 0.17, 0.19) * fill + vec3(1.42, 1.38, 1.32) * (ndl * ndl)) * ao;
+        vec3 lit = col * (vec3(0.16, 0.17, 0.19) * fill + vec3(1.44, 1.40, 1.34) * (ndl * ndl)) * ao;
         vec3 mapped = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
         vec3 srgb = sqrt(clamp(mapped, 0.0, 1.0));
-        gl_FragColor = vec4(srgb * maskAlpha, maskAlpha);
+        gl_FragColor = vec4(srgb * furAlpha, outAlpha);
       }
     `
   });
@@ -511,24 +531,93 @@ if (!gl) {
   quad.matrixAutoUpdate = false;
   scene.add(quad);
 
+  function chamfer2D(arr, w, h) {
+    const diag = 1.41421356;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x;
+        let d = arr[i];
+        if (x > 0 && arr[i - 1] + 1 < d) d = arr[i - 1] + 1;
+        if (y > 0) {
+          const up = i - w;
+          if (arr[up] + 1 < d) d = arr[up] + 1;
+          if (x > 0 && arr[up - 1] + diag < d) d = arr[up - 1] + diag;
+          if (x < w - 1 && arr[up + 1] + diag < d) d = arr[up + 1] + diag;
+        }
+        arr[i] = d;
+      }
+    }
+    for (let y = h - 1; y >= 0; y--) {
+      const row = y * w;
+      for (let x = w - 1; x >= 0; x--) {
+        const i = row + x;
+        let d = arr[i];
+        if (x < w - 1 && arr[i + 1] + 1 < d) d = arr[i + 1] + 1;
+        if (y < h - 1) {
+          const dn = i + w;
+          if (arr[dn] + 1 < d) d = arr[dn] + 1;
+          if (x < w - 1 && arr[dn + 1] + diag < d) d = arr[dn + 1] + diag;
+          if (x > 0 && arr[dn - 1] + diag < d) d = arr[dn - 1] + diag;
+        }
+        arr[i] = d;
+      }
+    }
+  }
+
   function drawMask(text) {
-    let fontSize = 72;
-    const fontFamily = "\"Source Serif 4\", Georgia, serif";
+    if (sdfW < 4 || sdfH < 4) return;
+    let fontSize = 78;
     maskCtx.save();
-    maskCtx.setTransform(maskDpr, 0, 0, maskDpr, 0, 0);
-    maskCtx.clearRect(0, 0, cssW, cssH);
-    maskCtx.font = `700 ${fontSize}px ${fontFamily}`;
-    const maxW = Math.max(40, cssW - 24);
+    maskCtx.clearRect(0, 0, sdfW, sdfH);
+    maskCtx.font = `900 ${fontSize}px ${globalFontFamily}`;
+    const maxW = Math.max(40, sdfW - 32);
     const measured = maskCtx.measureText(text).width * 1.25;
     if (measured > maxW) fontSize = Math.max(18, Math.floor(fontSize * (maxW / measured)));
-    maskCtx.translate(cssW * 0.5, cssH * 0.5);
+    maskCtx.translate(sdfW * 0.5, sdfH * 0.5);
     maskCtx.scale(1.25, 1);
-    maskCtx.font = `700 ${fontSize}px ${fontFamily}`;
+    maskCtx.font = `900 ${fontSize}px ${globalFontFamily}`;
     maskCtx.textAlign = "center";
     maskCtx.textBaseline = "middle";
     maskCtx.fillStyle = "#fff";
     maskCtx.fillText(text, 0, 0);
     maskCtx.restore();
+
+    const img = maskCtx.getImageData(0, 0, sdfW, sdfH).data;
+    const total = sdfW * sdfH;
+    for (let i = 0; i < total; i++) {
+      const a = img[i * 4 + 3] / 255;
+      inDist[i] = a >= 0.5 ? 1e4 : 0;
+      outDist[i] = a < 0.5 ? 1e4 : 0;
+      if (a > 0.04 && a < 0.96) {
+        if (a >= 0.5) inDist[i] = a - 0.5;
+        else outDist[i] = 0.5 - a;
+      }
+    }
+    chamfer2D(inDist, sdfW, sdfH);
+    chamfer2D(outDist, sdfW, sdfH);
+    for (let i = 0; i < total; i++) sdField[i] = inDist[i] - outDist[i];
+
+    const spanInv = 1 / (outerPad + innerDome);
+    for (let y = 0; y < sdfH; y++) {
+      const ym = y > 0 ? y - 1 : 0;
+      const yp = y < sdfH - 1 ? y + 1 : sdfH - 1;
+      const srcRow = y * sdfW;
+      const dstRow = (sdfH - 1 - y) * sdfW;
+      for (let x = 0; x < sdfW; x++) {
+        const xm = x > 0 ? x - 1 : 0;
+        const xp = x < sdfW - 1 ? x + 1 : sdfW - 1;
+        const sd = sdField[srcRow + x];
+        const gx = sdField[srcRow + xm] - sdField[srcRow + xp];
+        const gy = sdField[yp * sdfW + x] - sdField[ym * sdfW + x];
+        const glLen = Math.hypot(gx, gy) || 1;
+        const o = (dstRow + x) * 4;
+        maskData[o]     = Math.round(clamp01((sd + outerPad) * spanInv) * 255);
+        maskData[o + 1] = Math.round(sstep(-0.7, 0.7, sd) * 255);
+        maskData[o + 2] = Math.round(clamp01((gx / glLen) * 0.5 + 0.5) * 255);
+        maskData[o + 3] = Math.round(clamp01((gy / glLen) * 0.5 + 0.5) * 255);
+      }
+    }
     maskTex.needsUpdate = true;
   }
 
@@ -536,7 +625,6 @@ if (!gl) {
     const nw = Math.max(1, timeWrap.clientWidth | 0);
     const nh = Math.max(1, timeWrap.clientHeight | 0);
     const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const nextMaskDpr = Math.min(dpr, 2);
     const ngw = Math.max(8, Math.ceil(nw / brushConfig.cellPx));
     const ngh = Math.max(8, Math.ceil(nh / brushConfig.cellPx));
     if (ngw !== gw || ngh !== gh) {
@@ -559,14 +647,18 @@ if (!gl) {
       uniforms.uGroomTex.value = groomTex;
       groomDirty = false;
     }
-    const mw = Math.max(1, Math.round(nw * nextMaskDpr));
-    const mh = Math.max(1, Math.round(nh * nextMaskDpr));
-    if (nw !== cssW || nh !== cssH || mw !== maskCanvas.width || mh !== maskCanvas.height) {
-      cssW = nw; cssH = nh; maskDpr = nextMaskDpr;
-      maskCanvas.width = mw;
-      maskCanvas.height = mh;
+    if (nw !== cssW || nh !== cssH) {
+      cssW = nw; cssH = nh;
+      sdfW = nw; sdfH = nh;
+      maskCanvas.width = sdfW;
+      maskCanvas.height = sdfH;
+      const total = sdfW * sdfH;
+      inDist = new Float32Array(total);
+      outDist = new Float32Array(total);
+      sdField = new Float32Array(total);
+      maskData = new Uint8Array(total * 4);
       maskTex.dispose();
-      maskTex = new THREE.CanvasTexture(maskCanvas);
+      maskTex = new THREE.DataTexture(maskData, sdfW, sdfH, THREE.RGBAFormat);
       maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
       maskTex.minFilter = maskTex.magFilter = THREE.LinearFilter;
       maskTex.generateMipmaps = false;
@@ -663,6 +755,7 @@ if (!gl) {
   resize();
 
   if (document.fonts) {
+    document.fonts.load(`900 78px ${globalFontFamily}`).then(onFontsLoaded).catch(() => {});
     document.fonts.ready.then(onFontsLoaded);
     document.fonts.addEventListener("loadingdone", onFontsLoaded);
   }
