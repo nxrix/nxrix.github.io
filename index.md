@@ -1,11 +1,10 @@
 ---
 layout: default
 title: "Home"
-description: "My personal homepage"
 ---
 
-<div id="time-wrap" style="position:relative;display:flex;align-items:center;justify-content:center;width:100%;max-width:720px;height:112px;margin:0 auto calc(16px + 1rem)">
-  <h2 id="time" style="transform:scale(1.25,1);margin:0"></h2>
+<div id="time-wrap" style="position:relative;display:flex;align-items:center;justify-content:center;width:100%;max-width:780px;height:128px;margin:0 auto calc(16px + 1rem)">
+  <h2 id="time" style="font-family:&quot;Source Serif 4&quot;,Georgia,serif;font-weight:700;font-size:48px;transform:scale(1.25,1);margin:0;white-space:nowrap"></h2>
   <canvas id="gl" style="display:none;width:100%;height:100%;touch-action:none"></canvas>
 </div>
 
@@ -63,27 +62,27 @@ if (!gl) {
 } else {
   const furConfig = {
     length: 0.19,
-    density: 0.8,
-    ao: 1.0,
+    density: 1.05,
+    ao: 0.85,
     flow: 0.45,
-    hairPx: 1,
-    flowPxScale: 52,
-    coatScale: 1.5,
-    coatTilePx: 560,
-    windStrength: 0.25,
+    hairPx: 1.5,
+    flowPxScale: 14,
+    coatScale: 1.0,
+    coatTilePx: 180,
+    windStrength: 0.14,
     windSpeed: 1.5
   };
 
   const brushConfig = {
-    radiusPx: 84,
-    strength: 0.5,
-    cellPx: 6
+    radiusPx: 42,
+    strength: 0.55,
+    cellPx: 4
   };
 
-  const linSteps = 16;
-  const binSteps = 2;
+  const linSteps = 12;
+  const binSteps = 3;
   const furSize = 256;
-  const furGrid = 128;
+  const furGrid = 64;
   const clumpSize = 64;
   const coatSize = 512;
 
@@ -160,39 +159,18 @@ if (!gl) {
     };
   }
 
-  function prefilterPeriodic(src, size) {
-    const tmp = new Float32Array(src.length);
-    const out = new Float32Array(src.length);
-    for (let y = 0; y < size; y++) {
-      const row = y * size;
-      for (let x = 0; x < size; x++) {
-        const xm = (x - 1 + size) % size;
-        const xp = (x + 1) % size;
-        tmp[row + x] = src[row + xm] * 0.1 + src[row + x] * 0.8 + src[row + xp] * 0.1;
-      }
-    }
-    for (let y = 0; y < size; y++) {
-      const ym = ((y - 1 + size) % size) * size;
-      const yc = y * size;
-      const yp = ((y + 1) % size) * size;
-      for (let x = 0; x < size; x++) {
-        out[yc + x] = tmp[ym + x] * 0.1 + tmp[yc + x] * 0.8 + tmp[yp + x] * 0.1;
-      }
-    }
-    return out;
-  }
-
   function createFurTex() {
     const rnd = makeRng(7331), cells = furGrid * furGrid;
     const cx = new Float32Array(cells), cy = new Float32Array(cells);
     const cLen = new Float32Array(cells), cShade = new Float32Array(cells);
     for (let i = 0; i < cells; i++) {
-      cx[i] = 0.15 + 0.70 * rnd(); cy[i] = 0.15 + 0.70 * rnd();
-      cLen[i] = rnd() > 0.36 ? 0.72 + 0.28 * rnd() : 0.32 + 0.38 * rnd();
+      cx[i] = 0.15 + 0.70 * rnd();
+      cy[i] = 0.15 + 0.70 * rnd();
+      cLen[i] = rnd() > 0.45 ? 0.78 + 0.22 * rnd() : 0.52 + 0.28 * rnd();
       cShade[i] = rnd();
     }
-    const n = furSize * furSize, scale = furGrid / furSize, rMax = 0.64;
-    let rawH = new Float32Array(n), rawS = new Float32Array(n), rawNx = new Float32Array(n), rawNy = new Float32Array(n);
+    const n = furSize * furSize, scale = furGrid / furSize, rMax = 0.78;
+    const rawH = new Float32Array(n), rawS = new Float32Array(n), rawNx = new Float32Array(n), rawNy = new Float32Array(n);
     for (let py = 0; py < furSize; py++) {
       const gy = py * scale, iy0 = Math.floor(gy);
       for (let px = 0; px < furSize; px++) {
@@ -206,7 +184,7 @@ if (!gl) {
             const rx = (ix0 + dx) + cx[k] - gx, ry = (iy0 + dy) + cy[k] - gy;
             const d = Math.hypot(rx, ry);
             if (d < rMax) {
-              const cone = cLen[k] * Math.pow(1 - d / rMax, 0.42);
+              const cone = cLen[k] * Math.pow(1 - d / rMax, 0.55);
               if (cone > maxH) { maxH = cone; bS = cShade[k]; bRx = rx; bRy = ry; }
             }
           }
@@ -215,15 +193,11 @@ if (!gl) {
         rawH[o] = maxH; rawS[o] = bS; rawNx[o] = -bRx / rMax; rawNy[o] = -bRy / rMax;
       }
     }
-    rawH = prefilterPeriodic(rawH, furSize);
-    rawS = prefilterPeriodic(rawS, furSize);
-    rawNx = prefilterPeriodic(rawNx, furSize);
-    rawNy = prefilterPeriodic(rawNy, furSize);
 
     const hist = new Uint32Array(256);
     for (let i = 0; i < n; i++) hist[Math.min(255, (rawH[i] * 255) | 0)]++;
     let acc = 0, bin = 250;
-    for (let b = 0; b < 256; b++) if ((acc += hist[b]) >= n * 0.997) { bin = b; break; }
+    for (let b = 0; b < 256; b++) if ((acc += hist[b]) >= n * 0.996) { bin = b; break; }
     const invN = 1 / Math.max(0.5, bin / 255);
     const data = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) {
@@ -253,7 +227,7 @@ if (!gl) {
         data[o]     = Math.round(cl * 255);
         data[o + 1] = Math.round(tX(u, v) * 255);
         data[o + 2] = Math.round(tY(u, v) * 255);
-        data[o + 3] = Math.round((0.44 + 0.56 * cl) * 255);
+        data[o + 3] = Math.round((0.72 + 0.28 * cl) * 255);
       }
     }
     const tex = new THREE.DataTexture(data, clumpSize, clumpSize, THREE.RGBAFormat);
@@ -279,7 +253,7 @@ if (!gl) {
     const l1 = makePeriodicNoise(3, rnd), l2 = makePeriodicNoise(6, rnd), l3 = makePeriodicNoise(12, rnd);
     const m1 = makePeriodicNoise(5, rnd), m2 = makePeriodicNoise(10, rnd), m3 = makePeriodicNoise(20, rnd);
     const t1 = makePeriodicNoise(8, rnd), t2 = makePeriodicNoise(16, rnd);
-    const sG = 12, sx = new Float32Array(sG * sG), sy = new Float32Array(sG * sG);
+    const sG = 10, sx = new Float32Array(sG * sG), sy = new Float32Array(sG * sG);
     for (let i = 0; i < sG * sG; i++) { sx[i] = 0.22 + 0.56 * rnd(); sy[i] = 0.22 + 0.56 * rnd(); }
     for (let py = 0; py < coatSize; py++) {
       const v = py / coatSize;
@@ -382,6 +356,7 @@ if (!gl) {
   const maskCanvas = document.createElement("canvas");
   const maskCtx = maskCanvas.getContext("2d");
   let maskTex = new THREE.CanvasTexture(maskCanvas);
+  let maskDpr = 1;
   let lastText = "";
 
   const furTex = createFurTex();
@@ -437,24 +412,29 @@ if (!gl) {
 
       void main() {
         vec2 px = gl_FragCoord.xy * uPxScale;
+        float maskAlpha = texture2D(uMaskTex, px / uRes).a;
+        if (maskAlpha < 0.005) {
+          gl_FragColor = vec4(0.0);
+          return;
+        }
 
-        vec4 cl1 = texture2D(uClumpTex, px * (1.0 / 239.0));
+        vec4 cl1 = texture2D(uClumpTex, px * (1.0 / 47.0));
         vec2 rPx = vec2(0.7986 * px.x - 0.6018 * px.y, 0.6018 * px.x + 0.7986 * px.y);
-        vec4 cl2 = texture2D(uClumpTex, rPx * (1.0 / 389.0) + vec2(0.41, 0.73));
+        vec4 cl2 = texture2D(uClumpTex, rPx * (1.0 / 79.0) + vec2(0.41, 0.73));
         vec4 clS = (cl1 + cl2) * 0.5;
-        float localDensity = uDensity * (0.82 + 0.30 * clS.r);
+        float localDensity = uDensity * (0.90 + 0.20 * clS.r);
 
         vec4 gTex = texture2D(uGroomTex, px * uGroomInvSize);
         vec2 brushDir = (gTex.rg - 0.5) * 2.0 * gTex.a;
-        float wWave = sin(uTime * uWindSpeed - (px.x * 0.0055 + px.y * 0.0032));
-        float wGust = 0.55 + 0.45 * sin(uTime * (uWindSpeed * 0.43) + px.x * 0.0021);
+        float wWave = sin(uTime * uWindSpeed - (px.x * 0.016 + px.y * 0.012));
+        float wGust = 0.55 + 0.45 * sin(uTime * (uWindSpeed * 0.43) + px.x * 0.007);
         vec2 wind = vec2(0.88, -0.47) * (wWave * wGust * uWindStrength);
 
-        vec2 groom = vec2(0.58, 0.30) * uFlow + brushDir * 0.58 + wind;
+        vec2 groom = vec2(0.58, 0.30) * uFlow + brushDir * 1.15 + wind;
         vec2 groomUv = groom * (uFlowPxScale * uFurUvPerPx);
-        vec2 baseUv = px * uFurUvPerPx + (clS.gb - 0.5) * 0.14;
+        vec2 baseUv = px * uFurUvPerPx + (clS.gb - 0.5) * 0.22;
 
-        float hStart = min(0.95, uDensity * 1.12);
+        float hStart = min(0.98, uDensity * 1.08);
         float hStep = (hStart - 0.04) / float(${Math.max(1, linSteps - 1)});
         float hHi = hStart + hStep, hLo = 0.0, tHi = 0.0, tLo = 0.0, prevH = hHi, prevT = 0.0;
         vec4 bestS = vec4(0.0, 0.5, 0.5, 0.5);
@@ -483,17 +463,8 @@ if (!gl) {
           hitH = clamp(hHi + (hLo - hHi) * (d0 / max(d0 + d1, 0.0001)), 0.0, 1.0);
         }
 
-        vec2 maskUv = (px - groom * (uFlowPxScale * hitH * hitH * 0.45)) / uRes;
-        float maskRoot = texture2D(uMaskTex, clamp(maskUv, vec2(0.0), vec2(1.0))).a;
-        float tipEdge = maskRoot + (bestS.r - 0.38) * 0.45 * smoothstep(0.02, 0.22, maskRoot);
-        float alpha = smoothstep(0.16, 0.52, tipEdge);
-        if (alpha < 0.01) {
-          gl_FragColor = vec4(0.0);
-          return;
-        }
-
-        vec2 coatPx = px - groom * (uFlowPxScale * hitH * hitH * 0.60) + (bestS.g - 0.5) * 9.0;
-        vec2 coatUv = (coatPx - uRes * 0.5) * uCoatUvPerPx + 0.5 + (clS.gb - 0.5) * 0.12;
+        vec2 coatPx = px - groom * (uFlowPxScale * hitH * hitH * 0.45) + (bestS.g - 0.5) * 2.2;
+        vec2 coatUv = (coatPx - uRes * 0.5) * uCoatUvPerPx + 0.5 + (clS.gb - 0.5) * 0.06;
         vec4 coat = texture2D(uCoatTex, coatUv);
         vec3 col = coat.rgb;
 
@@ -505,28 +476,31 @@ if (!gl) {
         }
 
         if (uHasWhite > 0.5) {
-          float saddleHalf = min(290.0 * uCoatScale, uRes.x * 0.36);
-          float centerX = uRes.x * 0.5 + sin(coatPx.y * (0.0038 / uCoatScale)) * (58.0 * uCoatScale);
-          float edge = abs(coatPx.x - centerX) - saddleHalf + (clS.r - 0.5) * 145.0 + (bestS.g - 0.5) * 26.0;
-          col = mix(col, vec3(0.882, 0.840, 0.768), smoothstep(-34.0, 34.0, edge));
+          float saddleHalf = min(240.0 * uCoatScale, uRes.x * 0.34);
+          float centerX = uRes.x * 0.5 + sin(coatPx.y * 0.012) * 32.0;
+          float edge = abs(coatPx.x - centerX) - saddleHalf + (clS.r - 0.5) * 44.0 + (bestS.g - 0.5) * 10.0;
+          col = mix(col, vec3(0.882, 0.840, 0.768), smoothstep(-14.0, 14.0, edge));
         }
 
-        col *= 0.82 + 0.34 * mix(0.5, bestS.g, smoothstep(0.0, 0.18, hitH));
-        float edgeAo = mix(0.55, 1.0, smoothstep(0.15, 0.78, maskRoot));
-        float ao = mix(0.14, 1.0, hitH * (1.30 - 0.30 * hitH)) * mix(1.0, clS.a, uClumpAo) * edgeAo;
+        col *= (0.86 + 0.28 * mix(0.5, bestS.g, smoothstep(0.0, 0.20, hitH))) * mix(0.74, 1.08, hitH);
+        float edgeAo = mix(0.68, 1.0, smoothstep(0.05, 0.75, maskAlpha));
+        float ao = mix(0.32, 1.0, hitH * (1.30 - 0.30 * hitH)) * mix(1.0, clS.a, uClumpAo) * edgeAo;
 
         const vec3 lightA = vec3(-0.46108, 0.66156, 0.59139);
         const vec3 lightB = vec3(0.62313, -0.58293, 0.52263);
 
+        vec2 fDir = normalize(groom + vec2(0.0001));
+        vec2 fPerp = vec2(-fDir.y, fDir.x);
         vec2 coneN = (bestS.ba - 0.5) * 2.0;
-        vec3 hairN = normalize(vec3(coneN * 0.48, 1.0));
+        vec2 hairSlope = fPerp * dot(coneN, fPerp) * 0.65 + coneN * 0.22;
+        vec3 hairN = normalize(vec3(hairSlope, 1.0));
         float ndl = dot(hairN, lightA) * 0.5 + 0.5;
         float fill = clamp(dot(hairN, lightB) * 0.5 + 0.5, 0.0, 1.0);
 
-        vec3 lit = col * (vec3(0.14, 0.15, 0.17) * fill + vec3(1.42, 1.38, 1.32) * (ndl * ndl)) * ao;
+        vec3 lit = col * (vec3(0.16, 0.17, 0.19) * fill + vec3(1.42, 1.38, 1.32) * (ndl * ndl)) * ao;
         vec3 mapped = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
         vec3 srgb = sqrt(clamp(mapped, 0.0, 1.0));
-        gl_FragColor = vec4(srgb * alpha, alpha);
+        gl_FragColor = vec4(srgb * maskAlpha, maskAlpha);
       }
     `
   });
@@ -538,26 +512,20 @@ if (!gl) {
   scene.add(quad);
 
   function drawMask(text) {
-    let fontSize = 54;
-    const fontFamily = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    let fontSize = 72;
+    const fontFamily = "\"Source Serif 4\", Georgia, serif";
     maskCtx.save();
+    maskCtx.setTransform(maskDpr, 0, 0, maskDpr, 0, 0);
     maskCtx.clearRect(0, 0, cssW, cssH);
-    maskCtx.font = `800 ${fontSize}px ${fontFamily}`;
-    const maxW = Math.max(40, cssW - 28);
+    maskCtx.font = `700 ${fontSize}px ${fontFamily}`;
+    const maxW = Math.max(40, cssW - 24);
     const measured = maskCtx.measureText(text).width * 1.25;
-    if (measured > maxW) fontSize = Math.max(16, Math.floor(fontSize * (maxW / measured)));
+    if (measured > maxW) fontSize = Math.max(18, Math.floor(fontSize * (maxW / measured)));
     maskCtx.translate(cssW * 0.5, cssH * 0.5);
     maskCtx.scale(1.25, 1);
-    maskCtx.font = `800 ${fontSize}px ${fontFamily}`;
+    maskCtx.font = `700 ${fontSize}px ${fontFamily}`;
     maskCtx.textAlign = "center";
     maskCtx.textBaseline = "middle";
-    maskCtx.lineJoin = "round";
-    maskCtx.lineWidth = 6;
-    maskCtx.strokeStyle = "rgba(255, 255, 255, 0.24)";
-    maskCtx.strokeText(text, 0, 0);
-    maskCtx.lineWidth = 3;
-    maskCtx.strokeStyle = "rgba(255, 255, 255, 0.58)";
-    maskCtx.strokeText(text, 0, 0);
     maskCtx.fillStyle = "#fff";
     maskCtx.fillText(text, 0, 0);
     maskCtx.restore();
@@ -568,6 +536,7 @@ if (!gl) {
     const nw = Math.max(1, timeWrap.clientWidth | 0);
     const nh = Math.max(1, timeWrap.clientHeight | 0);
     const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const nextMaskDpr = Math.min(dpr, 2);
     const ngw = Math.max(8, Math.ceil(nw / brushConfig.cellPx));
     const ngh = Math.max(8, Math.ceil(nh / brushConfig.cellPx));
     if (ngw !== gw || ngh !== gh) {
@@ -590,10 +559,12 @@ if (!gl) {
       uniforms.uGroomTex.value = groomTex;
       groomDirty = false;
     }
-    if (nw !== cssW || nh !== cssH) {
-      cssW = nw; cssH = nh;
-      maskCanvas.width = cssW;
-      maskCanvas.height = cssH;
+    const mw = Math.max(1, Math.round(nw * nextMaskDpr));
+    const mh = Math.max(1, Math.round(nh * nextMaskDpr));
+    if (nw !== cssW || nh !== cssH || mw !== maskCanvas.width || mh !== maskCanvas.height) {
+      cssW = nw; cssH = nh; maskDpr = nextMaskDpr;
+      maskCanvas.width = mw;
+      maskCanvas.height = mh;
       maskTex.dispose();
       maskTex = new THREE.CanvasTexture(maskCanvas);
       maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -662,7 +633,7 @@ if (!gl) {
     const [x, y] = toLocal(e);
     const dx = x - prevX, dy = -(y - prevY), d = Math.hypot(dx, dy);
     if (d > 1.5) {
-      const ndx = dx / d, ndy = dy / d, steps = Math.max(1, Math.min(20, Math.ceil(d / 18)));
+      const ndx = dx / d, ndy = dy / d, steps = Math.max(1, Math.min(20, Math.ceil(d / 10)));
       for (let s = 1; s <= steps; s++) {
         const t = s / steps;
         splat(prevX + (x - prevX) * t, prevY + (y - prevY) * t, ndx, ndy);
@@ -671,6 +642,7 @@ if (!gl) {
     }
   };
   const onUp = e => { if (e.pointerId === ptrId) { isDown = false; ptrId = -1; } };
+  const onFontsLoaded = () => { lastText = ""; };
 
   let activeCoat = coats[27];
   window.setCoat = index => {
@@ -689,6 +661,11 @@ if (!gl) {
   canvas.style.display = "block";
   bakeCoat(activeCoat);
   resize();
+
+  if (document.fonts) {
+    document.fonts.ready.then(onFontsLoaded);
+    document.fonts.addEventListener("loadingdone", onFontsLoaded);
+  }
 
   const t0 = performance.now();
   let rafId = 0, contextLost = false;
@@ -733,6 +710,7 @@ if (!gl) {
     cancelAnimationFrame(rafId);
     window.removeEventListener("resize", resize);
     window.removeEventListener("pagehide", onPageHide);
+    document.fonts?.removeEventListener("loadingdone", onFontsLoaded);
     canvas.removeEventListener("pointerdown", onDown);
     canvas.removeEventListener("pointermove", onMove);
     canvas.removeEventListener("pointerup", onUp);
