@@ -2,6 +2,6 @@
 layout: notebook
 title: "Gaussian Prime Spirals"
 notebook: "@nxrix/gaussian-prime-spirals"
-thumbnail: "https://static.observableusercontent.com/thumbnail/e458d790a0200115c555b8ea8eb4640a42e3b57d45ffb8cc9a14ae594d428300.jpg"
+thumbnail: "https://static.observableusercontent.com/thumbnail/d5e38e7db82a0d31706635662ff9606c82f7c1336f583ed724e25943ef9eefa4.jpg"
 likes: 6
 ---
