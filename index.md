@@ -4,7 +4,7 @@ title: "Home"
 ---
 
 <div style="height:150px;display:flex;justify-content:center;align-items:center;margin-bottom:calc(16px + 1rem)">
-  <iframe src="https://nxrix.github.io/vc/f4.html" frameborder="0" style="width:100%;height:100%;position:relative;background:transparent;border-radius:16px;opacity:0;transition:opacity 0.2s ease" onload="this.style.opacity=1"></iframe>
+  <iframe src="https://nxrix.github.io/vc/f4.html" frameborder="0" style="width:100%;height:100%;position:relative;background:transparent;border-radius:16px;opacity:0;transition:opacity 0.5s ease" onload="this.style.opacity=1"></iframe>
   <h2 id="time" style="position:absolute;font-weight:900;transform:scale(1.25,1)"></h2>
 </div>
 
