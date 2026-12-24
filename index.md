@@ -7,6 +7,11 @@ title: "Home"
   <h2 id="time" style="font-weight:900;transform:scale(1.25,1)"></h2>
 </div>
 
+<div style="height:150px;display:flex;justify-content:center;align-items:center;margin-bottom:calc(16px + 1rem)">
+  <iframe src="https://nxrix.github.io/vc/f4.html" frameborder="0" style="width:100%;height:100%;position:relative;background:transparent;border-radius:16px"></iframe>
+  <h2 id="time" style="position:absolute;font-weight:900;transform:scale(1.25,1)"></h2>
+</div>
+
 # Home
 <div style="max-width:77ch;padding:24px;font-size:13px;border-radius:8px;margin:16px 0;outline:1px solid var(--theme-foreground-faintest)">
   <img draggable="false" src="./assets/images/icons/skin-2.png" width="36" height="36" style="display:block;margin-left:-2px;margin-bottom:-50px;image-rendering:pixelated">
