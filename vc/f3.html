@@ -1,0 +1,799 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title></title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; user-select: none; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.dock {
+  position: fixed; left: 16px; bottom: 16px;
+  width: max-content; max-width: calc(100% - 32px);
+  padding: 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  background: #fff4; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  border-radius: 16px;
+}
+.dot {
+  background: none; width: 32px; height: 32px; cursor: pointer;
+  overflow: hidden; border-radius: 50%; border: 1px solid transparent;
+}
+.dot.active { outline: 2px solid #fff; }
+.dot canvas { display: block; width: 100%; height: 100%; border-radius: 50%; border: 2px solid transparent; }
+.dock, .dot {
+  box-shadow:
+    inset 0  2px 0 -1px #fff8,
+    inset 0 -2px 0 -1px #fff6,
+     2px 0 0 -1px #0004,
+    -2px 0 0 -1px #0004;
+}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<nav class="dock" id="dock"></nav>
+
+<script type="module">
+const { abs, atan2, ceil, cos, exp, floor, max, min, pow, round, sin, sqrt } = Math;
+
+const FUR_SIZE = 256, FUR_GRID = 128, CLUMP_SIZE = 64, COAT_SIZE = 512, COAT_MASK = COAT_SIZE - 1;
+const DOT_SIZE = 16, MAX_DPR = 2, LIN_STEPS = 16, BIN_STEPS = 3, RELAX_ITERS = 7;
+const TWO_PI = Math.PI * 2;
+const STAMP_C0 = [1, 0.8, 0.7, 0.82];
+const GROOM_CLEAR = new Uint32Array(new Uint8Array([128, 128, 0, 0]).buffer)[0];
+
+const FUR_UNIFORMS = {
+  uFurUvPerPx: 1 / FUR_GRID,
+  uCoatUvPerPx: 1 / (560 * 1.5),
+  uDensity: 0.8,
+  uClumpAo: 1.0,
+  uFlow: 0.45,
+  uFlowPxScale: 52,
+  uWindStrength: 0.25,
+  uWindSpeed: 1.5
+};
+const BRUSH = { radiusPx: 84, strength: 0.5, cellPx: 6 };
+
+const COATS = [
+  {
+    name: "Leopard", sheen: 0.18, seed: 81234, richZones: true,
+    swatch: { u: 0.14, v: 0.18, span: 0.28, seed: 36 * 997 + 17 },
+    grid: [9, 13], jitter: 0.35, rosetteRadius: 0.47, aspect: [1.22, 1.72], rotSpread: 0.34,
+    petals: [2, 3, 3, 3, 4], petalFill: 0.70, petalThick: 0.44, lobeOrbit: 0.69,
+    gapBoost: 1.60, skipSlotProb: 0.34, solidProb: 0.14, extraSpotsMax: 22, pupilScale: 0.44,
+    blurSigma: 1.65, warp: [8.0, 5.5, 3.0], seam: [0.01, 0.12],
+    colors: ["e4c499", "cfa26b", "bc8b53", "7e5532", "563d26", "2b2016"],
+    rimPen: [0.08, 0.52], rimCore: [0.36, 0.80],
+    rimCoreAlpha: 0.95, rimEdgeAlpha: 0.86, innerStrength: 0.94
+  },
+  {
+    name: "Snow leopard", sheen: 0.22, seed: 94711, richZones: false,
+    swatch: { u: 0.12, v: 0.15, span: 0.34, seed: 37 * 997 + 17 },
+    grid: [7, 9], jitter: 0.36, rosetteRadius: 0.46, aspect: [1.10, 1.44], rotSpread: 0.44,
+    petals: [2, 2, 3, 3, 4], petalFill: 0.72, petalThick: 0.48, lobeOrbit: 0.70,
+    gapBoost: 1.55, skipSlotProb: 0.30, solidProb: 0.16, extraSpotsMax: 16, pupilScale: 0.47,
+    blurSigma: 2.70, warp: [10.5, 7.0, 3.8], seam: [0.02, 0.18],
+    colors: ["eae8e2", "d8d5ce", "c4bfb4", "979289", "605c57", "363437"],
+    rimPen: [0.12, 0.56], rimCore: [0.40, 0.88],
+    rimCoreAlpha: 0.88, rimEdgeAlpha: 0.80, innerStrength: 0.88
+  }
+];
+
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const wrap01 = v => v - floor(v);
+const toByte = v => (clamp01(v) * 255 + 0.5) | 0;
+const quintic = t => t * t * t * (t * (t * 6 - 15) + 10);
+const smoothstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const hexToLin = h => [0, 2, 4].map(i => pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2));
+const createRng = seed => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+let noiseX0 = new Uint16Array(0), noiseX1 = new Uint16Array(0), noiseSx = new Float32Array(0);
+let blurTmp = new Float32Array(0);
+
+function addNoise(dst, size, freq, weight, rnd) {
+  const grid = new Float32Array(freq * freq);
+  for (let i = 0; i < grid.length; i++) grid[i] = rnd();
+  if (noiseX0.length < size) {
+    noiseX0 = new Uint16Array(size);
+    noiseX1 = new Uint16Array(size);
+    noiseSx = new Float32Array(size);
+  }
+  const step = freq / size;
+  for (let px = 0; px < size; px++) {
+    const x = px * step, ix = floor(x), x0 = ix % freq;
+    noiseX0[px] = x0;
+    noiseX1[px] = x0 + 1 === freq ? 0 : x0 + 1;
+    noiseSx[px] = quintic(x - ix);
+  }
+  for (let py = 0; py < size; py++) {
+    const y = py * step, iy = floor(y), y0 = iy % freq;
+    const y1 = y0 + 1 === freq ? 0 : y0 + 1, sy = quintic(y - iy);
+    const r0 = y0 * freq, r1 = y1 * freq, row = py * size;
+    for (let px = 0; px < size; px++) {
+      const i0 = noiseX0[px], i1 = noiseX1[px], sx = noiseSx[px];
+      const v0 = grid[r0 + i0] + (grid[r0 + i1] - grid[r0 + i0]) * sx;
+      const v1 = grid[r1 + i0] + (grid[r1 + i1] - grid[r1 + i0]) * sx;
+      dst[row + px] += (v0 + (v1 - v0) * sy) * weight;
+    }
+  }
+}
+
+// Separable symmetric periodic blur (power-of-2 size); stride > 1 subsamples output grid
+function blurPeriodic(src, size, taps, stride = 1) {
+  const cols = size / stride, mask = size - 1, rad = taps.length >> 1, k0 = taps[rad], end = size - rad;
+  if (blurTmp.length < size * cols) blurTmp = new Float32Array(size * cols);
+  const out = new Float32Array(cols * cols);
+
+  for (let y = 0; y < size; y++) {
+    const row = y * size, trow = y * cols;
+    for (let cx = 0; cx < cols; cx++) {
+      const x = cx * stride, i = row + x;
+      let acc = src[i] * k0;
+      if (x >= rad && x < end) {
+        for (let r = 1; r <= rad; r++) acc += (src[i - r] + src[i + r]) * taps[rad + r];
+      } else {
+        for (let r = 1; r <= rad; r++) acc += (src[row + ((x - r) & mask)] + src[row + ((x + r) & mask)]) * taps[rad + r];
+      }
+      blurTmp[trow + cx] = acc;
+    }
+  }
+  for (let cy = 0; cy < cols; cy++) {
+    const y = cy * stride, orow = cy * cols, trow = y * cols;
+    for (let cx = 0; cx < cols; cx++) out[orow + cx] = blurTmp[trow + cx] * k0;
+    for (let r = 1; r <= rad; r++) {
+      const w = taps[rad + r], r0 = ((y - r) & mask) * cols, r1 = ((y + r) & mask) * cols;
+      for (let cx = 0; cx < cols; cx++) out[orow + cx] += (blurTmp[r0 + cx] + blurTmp[r1 + cx]) * w;
+    }
+  }
+  return out;
+}
+
+function periodicBlur(src, size, sigma, stride = 1) {
+  if (sigma <= 0.01) return src;
+  const rad = ceil(sigma * 3), k = new Float32Array(rad * 2 + 1), inv2s2 = 1 / (2 * sigma * sigma);
+  let sum = 0;
+  for (let i = -rad; i <= rad; i++) sum += (k[i + rad] = exp(-i * i * inv2s2));
+  for (let i = 0; i < k.length; i++) k[i] /= sum;
+  return blurPeriodic(src, size, k, stride);
+}
+
+// World-space periodic ellipse max-stamp; mode: 0 soft, 1 sharp, 2 inner, 3 bead
+function stampEllipse(buf, cx, cy, rx, ry, rot, strength, d2Max, mode, pupil) {
+  const ca = cos(rot), sa = sin(rot), srX = max(1, rx), srY = max(1, ry);
+  const extX = sqrt(d2Max * (srX * srX * ca * ca + srY * srY * sa * sa));
+  const extY = sqrt(d2Max * (srX * srX * sa * sa + srY * srY * ca * ca));
+  const x0 = floor(cx - extX), x1 = ceil(cx + extX), y0 = floor(cy - extY), y1 = ceil(cy + extY);
+  const invD2 = 1 / d2Max, cX = ca / srX, sX = sa / srX, cY = -sa / srY, sY = ca / srY;
+  const isInner = mode === 2, c0 = STAMP_C0[mode], c1 = 1 - c0;
+  const pcX = pupil ? pupil.ca * pupil.invRx : 0, psX = pupil ? pupil.sa * pupil.invRx : 0;
+  const pcY = pupil ? -pupil.sa * pupil.invRy : 0, psY = pupil ? pupil.ca * pupil.invRy : 0;
+
+  for (let py = y0; py <= y1; py++) {
+    const dy = py - cy, row = (py & COAT_MASK) * COAT_SIZE, uY = dy * sX, vY = dy * sY;
+    const pDy = pupil ? py - pupil.y : 0, puY = pDy * psX, pvY = pDy * psY;
+    for (let px = x0; px <= x1; px++) {
+      const dx = px - cx, u = dx * cX + uY, v = dx * cY + vY, d2 = u * u + v * v;
+      if (d2 >= d2Max) continue;
+      const t = 1 - d2 * invD2;
+      const val = (isInner ? t * (c0 + c1 * t) : t * t * (c0 + c1 * t)) * strength;
+      const o = row + (px & COAT_MASK), prev = buf[o];
+      if (val <= prev) continue;
+      if (pupil) {
+        const pDx = px - pupil.x, pu = pDx * pcX + puY, pv = pDx * pcY + pvY;
+        const masked = val * (0.08 + 0.92 * smoothstep(0.20, 1.02, pu * pu + pv * pv));
+        if (masked > prev) buf[o] = masked;
+      } else {
+        buf[o] = val;
+      }
+    }
+  }
+}
+
+function createFurTex() {
+  const rnd = createRng(7331), cells = FUR_GRID * FUR_GRID;
+  const cx = new Float32Array(cells), cy = new Float32Array(cells);
+  const cLen = new Float32Array(cells), cShade = new Float32Array(cells);
+  for (let i = 0; i < cells; i++) {
+    cx[i] = 0.15 + 0.70 * rnd(); cy[i] = 0.15 + 0.70 * rnd();
+    cLen[i] = rnd() > 0.36 ? 0.72 + 0.28 * rnd() : 0.32 + 0.38 * rnd();
+    cShade[i] = rnd();
+  }
+  const n = FUR_SIZE * FUR_SIZE, scale = FUR_GRID / FUR_SIZE, rMax = 0.64, rMaxSq = rMax * rMax, invRMax = 1 / rMax;
+  const gridMask = FUR_GRID - 1;
+  let rawH = new Float32Array(n), rawS = new Float32Array(n), rawNx = new Float32Array(n), rawNy = new Float32Array(n);
+  for (let py = 0; py < FUR_SIZE; py++) {
+    const gy = py * scale, iy0 = floor(gy), row = py * FUR_SIZE;
+    for (let px = 0; px < FUR_SIZE; px++) {
+      const gx = px * scale, ix0 = floor(gx);
+      let maxH = 0, bS = 0.5, bRx = 0, bRy = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const wy = ((iy0 + dy) & gridMask) * FUR_GRID, dyBase = iy0 + dy - gy;
+        for (let dx = -1; dx <= 1; dx++) {
+          const k = wy + ((ix0 + dx) & gridMask);
+          const rx = ix0 + dx + cx[k] - gx, ry = dyBase + cy[k], d2 = rx * rx + ry * ry;
+          if (d2 < rMaxSq && cLen[k] > maxH) {
+            const cone = cLen[k] * pow(1 - sqrt(d2) * invRMax, 0.42);
+            if (cone > maxH) { maxH = cone; bS = cShade[k]; bRx = rx; bRy = ry; }
+          }
+        }
+      }
+      const o = row + px;
+      rawH[o] = maxH; rawS[o] = bS; rawNx[o] = -bRx * invRMax; rawNy[o] = -bRy * invRMax;
+    }
+  }
+  [rawH, rawS, rawNx, rawNy] = [rawH, rawS, rawNx, rawNy].map(b => blurPeriodic(b, FUR_SIZE, [0.1, 0.8, 0.1]));
+
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) hist[min(255, (rawH[i] * 255) | 0)]++;
+  let acc = 0, bin = 250;
+  for (let b = 0; b < 256; b++) if ((acc += hist[b]) >= n * 0.997) { bin = b; break; }
+  const invN = 1 / max(0.5, bin / 255), data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const o = i * 4;
+    data[o] = toByte(rawH[i] * invN); data[o + 1] = toByte(rawS[i]);
+    data[o + 2] = toByte(rawNx[i] * 0.5 + 0.5); data[o + 3] = toByte(rawNy[i] * 0.5 + 0.5);
+  }
+  return data;
+}
+
+function createClumpTex() {
+  const rnd = createRng(42019), n = CLUMP_SIZE * CLUMP_SIZE;
+  const clump = new Float32Array(n), tX = new Float32Array(n), tY = new Float32Array(n);
+  addNoise(clump, CLUMP_SIZE, 4, 0.50, rnd);
+  addNoise(clump, CLUMP_SIZE, 8, 0.35, rnd);
+  addNoise(clump, CLUMP_SIZE, 16, 0.15, rnd);
+  addNoise(tX, CLUMP_SIZE, 4, 1, rnd);
+  addNoise(tY, CLUMP_SIZE, 4, 1, rnd);
+  const data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const cl = clamp01(clump[i]), o = i * 4;
+    data[o] = (cl * 255 + 0.5) | 0; data[o + 1] = toByte(tX[i]);
+    data[o + 2] = toByte(tY[i]); data[o + 3] = ((0.44 + 0.56 * cl) * 255 + 0.5) | 0;
+  }
+  return data;
+}
+
+function bakeAllCoats(coats) {
+  const nPx = COAT_SIZE * COAT_SIZE;
+  const fbmLow = new Float32Array(nPx), fbmMid = new Float32Array(nPx);
+  const mottle = new Float32Array(nPx), fine = new Float32Array(nPx);
+  const rF = createRng(104729);
+  addNoise(fbmLow, COAT_SIZE, 3, 0.60, rF); addNoise(fbmLow, COAT_SIZE, 6, 0.28, rF); addNoise(fbmLow, COAT_SIZE, 12, 0.12, rF);
+  addNoise(fbmMid, COAT_SIZE, 5, 0.55, rF); addNoise(fbmMid, COAT_SIZE, 10, 0.30, rF); addNoise(fbmMid, COAT_SIZE, 20, 0.15, rF);
+  addNoise(mottle, COAT_SIZE, 8, 0.65, rF); addNoise(mottle, COAT_SIZE, 16, 0.35, rF);
+  for (let i = 0; i < 288; i++) rF();
+  addNoise(fine, COAT_SIZE, 32, 1, rF);
+
+  const d1 = new Float32Array(nPx), d2 = new Float32Array(nPx);
+  const rimBuf = new Float32Array(nPx), innerBuf = new Float32Array(nPx), occBuf = new Float32Array(nPx);
+
+  for (const cfg of coats) {
+    d1.fill(1e9); d2.fill(1e9); rimBuf.fill(0); innerBuf.fill(0); occBuf.fill(0);
+    const rnd = createRng(cfg.seed), [nx, ny] = cfg.grid, nSites = nx * ny;
+    const pxArr = new Float32Array(nSites), pyArr = new Float32Array(nSites);
+
+    for (let gy = 0, idx = 0; gy < ny; gy++) {
+      const shift = gy & 1 ? 0.5 : 0;
+      for (let gx = 0; gx < nx; gx++, idx++) {
+        pxArr[idx] = wrap01((gx + 0.5 + shift + (rnd() - 0.5) * 2 * cfg.jitter) / nx);
+        pyArr[idx] = wrap01((gy + 0.5 + (rnd() - 0.5) * 2 * cfg.jitter) / ny);
+      }
+    }
+
+    const dispX = new Float32Array(nSites), dispY = new Float32Array(nSites);
+    for (let it = 0; it < RELAX_ITERS; it++) {
+      dispX.fill(0); dispY.fill(0);
+      for (let i = 0; i < nSites; i++) {
+        const xi = pxArr[i], yi = pyArr[i];
+        let sx = 0, sy = 0;
+        for (let j = 0; j < nSites; j++) {
+          if (i === j) continue;
+          let dx = pxArr[j] - xi; dx -= round(dx);
+          let dy = pyArr[j] - yi; dy -= round(dy);
+          const ux = dx * nx, uy = dy * ny, d = sqrt(ux * ux + uy * uy);
+          if (d > 1e-4 && d < 1.32) { const push = ((1.32 - d) * (1.32 - d)) / d; sx -= ux * push; sy -= uy * push; }
+        }
+        dispX[i] = sx * 0.16 / nx; dispY[i] = sy * 0.16 / ny;
+      }
+      for (let i = 0; i < nSites; i++) { pxArr[i] = wrap01(pxArr[i] + dispX[i]); pyArr[i] = wrap01(pyArr[i] + dispY[i]); }
+    }
+
+    const nnDist = new Float32Array(nSites);
+    for (let i = 0; i < nSites; i++) {
+      let md = 999;
+      for (let j = 0; j < nSites; j++) {
+        if (i === j) continue;
+        let dx = pxArr[j] - pxArr[i]; dx -= round(dx);
+        let dy = pyArr[j] - pyArr[i]; dy -= round(dy);
+        const ux = dx * nx, uy = dy * ny, d = sqrt(ux * ux + uy * uy);
+        if (d < md) md = d;
+      }
+      nnDist[i] = md;
+    }
+
+    const boxRx = ceil((COAT_SIZE / nx) * 1.65), boxRy = ceil((COAT_SIZE / ny) * 1.65);
+    const boxW = boxRx * 2 + 1, ux2 = new Float32Array(boxW), invNx = nx / COAT_SIZE, invNy = ny / COAT_SIZE;
+    for (let i = 0; i < nSites; i++) {
+      const cx = pxArr[i] * COAT_SIZE, cy = pyArr[i] * COAT_SIZE;
+      const ix = floor(cx), iy = floor(cy), fx = cx - ix, fy = cy - iy, xBase = ix - boxRx;
+      for (let k = 0; k < boxW; k++) { const u = (k - boxRx - fx) * invNx; ux2[k] = u * u; }
+      for (let dy = -boxRy; dy <= boxRy; dy++) {
+        const uy = (dy - fy) * invNy, uy2 = uy * uy, row = ((iy + dy) & COAT_MASK) * COAT_SIZE;
+        for (let k = 0; k < boxW; k++) {
+          const d2v = ux2[k] + uy2, o = row + ((xBase + k) & COAT_MASK);
+          if (d2v < d2[o]) { if (d2v < d1[o]) { d2[o] = d1[o]; d1[o] = d2v; } else d2[o] = d2v; }
+        }
+      }
+    }
+
+    const baseR = sqrt((COAT_SIZE / nx) * (COAT_SIZE / ny)) * cfg.rosetteRadius;
+    const [aspectMin, aspectMax] = cfg.aspect;
+    for (let i = 0; i < nSites; i++) {
+      const cu = pxArr[i], cv = pyArr[i], cx = cu * COAT_SIZE, cy = cv * COAT_SIZE;
+      const warm = fbmLow[(floor(cy) & COAT_MASK) * COAT_SIZE + (floor(cx) & COAT_MASK)];
+      let sz = max(0.78, min(1.18, nnDist[i] * 0.96)) * (0.85 + 0.26 * rnd());
+      if (cfg.richZones) sz *= 0.95 + 0.12 * warm;
+      const asp = aspectMin + (aspectMax - aspectMin) * rnd();
+      const rot = (rnd() - 0.5) * 2 * cfg.rotSpread + sin(cu * TWO_PI) * 0.10;
+      const rx = baseR * sz * sqrt(asp), ry = baseR * sz / sqrt(asp), ca = cos(rot), sa = sin(rot);
+
+      stampEllipse(occBuf, cx, cy, rx * 1.12, ry * 1.12, rot, 1.0, 2.1, 0);
+      if (rnd() < cfg.solidProb + (cfg.richZones && warm > 0.66 ? 0.04 : 0)) {
+        const srx = rx * (0.60 + 0.18 * rnd()), sry = ry * (0.58 + 0.18 * rnd()), nSub = rnd() < 0.55 ? 2 : 3;
+        for (let s = 0; s < nSub; s++) {
+          const ang = rnd() * TWO_PI, off = 0.22 + 0.22 * rnd();
+          const lx = cos(ang) * srx * off, ly = sin(ang) * sry * off;
+          stampEllipse(rimBuf, cx + lx * ca - ly * sa, cy + lx * sa + ly * ca,
+            srx * (0.64 + 0.22 * rnd()), sry * (0.64 + 0.22 * rnd()), rot + (rnd() - 0.5) * 0.75, 0.96, 2.1, 1);
+        }
+        stampEllipse(innerBuf, cx, cy, srx * 0.96, sry * 0.96, rot, 0.45, 2.1, 0);
+        continue;
+      }
+
+      const h2a = 0.06 + 0.10 * rnd(), h2p = rnd() * TWO_PI;
+      const h3a = 0.05 + 0.10 * rnd(), h3p = rnd() * TWO_PI;
+      const h4a = 0.04 + 0.08 * rnd(), h4p = rnd() * TWO_PI;
+      const nPet = cfg.petals[floor(rnd() * cfg.petals.length)], startA = rnd() * TWO_PI;
+      const gapIdx = floor(rnd() * nPet), gapIdx2 = (gapIdx + 1 + floor(rnd() * max(1, nPet - 1))) % nPet;
+      const rawW = new Float32Array(nPet);
+      let wSum = 0;
+      for (let p = 0; p < nPet; p++) rawW[p] = 0.70 + 0.62 * rnd();
+      rawW[gapIdx] *= cfg.gapBoost;
+      if (nPet >= 3 && rnd() < 0.60) rawW[gapIdx2] *= 1.24;
+      for (let p = 0; p < nPet; p++) wSum += rawW[p];
+      const wScale = TWO_PI / wSum;
+      for (let p = 0; p < nPet; p++) rawW[p] *= wScale;
+
+      const icx = (rnd() - 0.5) * rx * 0.16, icy = (rnd() - 0.5) * ry * 0.16;
+      const inStr = cfg.innerStrength * (0.86 + 0.24 * rnd());
+      const wx0 = cx + icx * ca - icy * sa, wy0 = cy + icx * sa + icy * ca;
+      stampEllipse(innerBuf, wx0, wy0, rx * 1.05, ry * 1.05, rot, inStr, 1.32, 2);
+
+      const pupil = { x: wx0, y: wy0, ca, sa, invRx: 1 / (rx * cfg.pupilScale), invRy: 1 / (ry * cfg.pupilScale) };
+      const minR = min(rx, ry) * cfg.petalThick;
+      let angC = startA;
+      for (let p = 0; p < nPet; p++) {
+        const slot = rawW[p], pAng = angC + slot * 0.5;
+        angC += slot;
+        if (p === gapIdx && nPet >= 3 && rnd() < cfg.skipSlotProb) continue;
+        const arcLen = slot * cfg.petalFill * (0.72 + 0.42 * rnd()), nB = max(3, ceil(arcLen / 0.24));
+        let thickMul = 0.72 + 0.54 * rnd();
+        if (cfg.richZones && warm > 0.56) thickMul *= 1.12;
+        const radOff = cfg.lobeOrbit + (rnd() - 0.5) * 0.16, pStr = 0.85 + 0.22 * rnd();
+        for (let b = 0; b < nB; b++) {
+          const t = nB === 1 ? 0 : b / (nB - 1) - 0.5, ba = pAng + t * arcLen * 0.80;
+          const radMod = radOff * (1 + h2a * cos(2 * ba + h2p) + h3a * cos(3 * ba + h3p) + h4a * cos(4 * ba + h4p));
+          const cosBa = cos(ba), sinBa = sin(ba), bx = cosBa * rx * radMod, by = sinBa * ry * radMod;
+          const bRad = minR * thickMul * (1 - 0.28 * pow(2 * abs(t), 1.5));
+          stampEllipse(rimBuf, cx + bx * ca - by * sa, cy + bx * sa + by * ca,
+            bRad * 1.4, bRad * 0.86, rot + atan2(cosBa * ry, -sinBa * rx), pStr, 1.9, 3, pupil);
+        }
+      }
+    }
+
+    const [seamLo, seamHi] = cfg.seam;
+    for (let i = 0; i < nPx; i++) {
+      if (rimBuf[i] === 0 && innerBuf[i] === 0) continue;
+      const seam = smoothstep(seamLo, seamHi, sqrt(d2[i]) - sqrt(d1[i]) + (fbmMid[i] - 0.5) * 0.04);
+      const guard = cfg.richZones ? min(1, seam + smoothstep(0.66, 0.90, fbmLow[i]) * 0.24) : seam;
+      rimBuf[i] *= guard;
+      innerBuf[i] *= 0.26 + 0.74 * guard;
+    }
+
+    const occBlur = periodicBlur(occBuf, COAT_SIZE, 5.0, 8), cols = COAT_SIZE >> 3, cands = [];
+    for (let cy = 0; cy < cols; cy++) {
+      const row = cy * cols, gy = cy << 3;
+      for (let cx = 0; cx < cols; cx++) {
+        const v = occBlur[row + cx];
+        if (v < 0.26) cands.push([v + rnd() * 0.12, (cx << 3) + (rnd() - 0.5) * 5, gy + (rnd() - 0.5) * 5]);
+      }
+    }
+    cands.sort((a, b) => a[0] - b[0]);
+    const placedX = [], placedY = [], minSpSq = (baseR * 2.2) ** 2;
+    for (let k = 0; k < cands.length && placedX.length < cfg.extraSpotsMax; k++) {
+      const sx = cands[k][1], sy = cands[k][2];
+      let ok = true;
+      for (let m = 0; m < placedX.length; m++) {
+        let dx = abs(sx - placedX[m]); if (dx > COAT_SIZE - dx) dx = COAT_SIZE - dx;
+        let dy = abs(sy - placedY[m]); if (dy > COAT_SIZE - dy) dy = COAT_SIZE - dy;
+        if (dx * dx + dy * dy < minSpSq) { ok = false; break; }
+      }
+      if (!ok) continue;
+      placedX.push(sx); placedY.push(sy);
+      const sr = baseR * (0.26 + 0.15 * rnd()), sAsp = 1.18 + 0.45 * rnd(), sRot = (rnd() - 0.5) * 0.5;
+      const srx = sr * sqrt(sAsp), sry = sr / sqrt(sAsp);
+      stampEllipse(rimBuf, sx, sy, srx, sry, sRot, 0.90, 2.1, 1);
+      stampEllipse(rimBuf, sx + (rnd() - 0.5) * srx * 0.7, sy + (rnd() - 0.5) * sry * 0.7, srx * 0.72, sry * 0.72, sRot + 0.5, 0.72, 2.1, 1);
+      stampEllipse(innerBuf, sx, sy, srx * 0.96, sry * 0.96, sRot, 0.42, 2.1, 0);
+    }
+
+    const rimB = periodicBlur(rimBuf, COAT_SIZE, cfg.blurSigma);
+    const inB = periodicBlur(innerBuf, COAT_SIZE, cfg.blurSigma * 1.35);
+    const [cGp, cG, cGw, cIn, cRe, cR] = cfg.colors.map(hexToLin);
+    const [wLo, wMid, wFine] = cfg.warp, [rpLo, rpHi] = cfg.rimPen, [rcLo, rcHi] = cfg.rimCore;
+    const out = new Uint8Array(nPx * 4);
+
+    for (let py = 0; py < COAT_SIZE; py++) {
+      const row = py * COAT_SIZE;
+      for (let px = 0; px < COAT_SIZE; px++) {
+        const i = row + px, fl = fbmLow[i], fm = fbmMid[i], mt = mottle[i], fn = fine[i];
+        const sxW = px + COAT_SIZE + (fl - 0.5) * wLo * 1.8 + (fm - 0.5) * wMid * 1.8 + (fn - 0.5) * wFine * 1.6;
+        const syW = py + COAT_SIZE + (fm - 0.5) * wLo * 1.25 + (fl - 0.5) * wMid * 1.15 + (mt - 0.5) * wFine * 1.1;
+        const ix = sxW | 0, iy = syW | 0, x0 = ix & COAT_MASK, x1 = (ix + 1) & COAT_MASK, fx = sxW - ix;
+        const r0 = (iy & COAT_MASK) * COAT_SIZE, r1 = ((iy + 1) & COAT_MASK) * COAT_SIZE, fy = syW - iy;
+        const rimW = (rimB[r0 + x0] + (rimB[r0 + x1] - rimB[r0 + x0]) * fx) * (1 - fy) + (rimB[r1 + x0] + (rimB[r1 + x1] - rimB[r1 + x0]) * fx) * fy;
+        const inW = (inB[r0 + x0] + (inB[r0 + x1] - inB[r0 + x0]) * fx) * (1 - fy) + (inB[r1 + x0] + (inB[r1 + x1] - inB[r1 + x0]) * fx) * fy;
+
+        const fuzz = (mt - 0.5) * 0.13 + (fn - 0.5) * 0.11;
+        const rimPen = smoothstep(rpLo, rpHi, rimW + fuzz * 0.72);
+        const rimCore = smoothstep(rcLo, rcHi, rimW + fuzz);
+        const inMask = smoothstep(0.14, 0.64, inW + fuzz * 0.4);
+        const wt = smoothstep(0.24, 0.76, fl), gm = 0.91 + 0.18 * mt;
+        const base = wt < 0.5 ? cGp : cG, targ = wt < 0.5 ? cG : cGw, bt = wt < 0.5 ? wt * 2 : wt * 2 - 1;
+        const inMul = 0.86 + 0.28 * fm + (cfg.richZones ? 0.14 - 0.22 * fl : 0);
+        const tIn = inMask * cfg.innerStrength, tRe = rimPen * cfg.rimEdgeAlpha, tRc = rimCore * cfg.rimCoreAlpha;
+
+        let r = (base[0] + (targ[0] - base[0]) * bt) * gm;
+        let g = (base[1] + (targ[1] - base[1]) * bt) * gm;
+        let b = (base[2] + (targ[2] - base[2]) * bt) * gm;
+        r += (cIn[0] * inMul - r) * tIn; g += (cIn[1] * inMul - g) * tIn; b += (cIn[2] * inMul - b) * tIn;
+        r += (cRe[0] - r) * tRe;         g += (cRe[1] - g) * tRe;         b += (cRe[2] - b) * tRe;
+        r += (cR[0] - r) * tRc;          g += (cR[1] - g) * tRc;          b += (cR[2] - b) * tRc;
+
+        const o = i * 4;
+        out[o] = toByte(r); out[o + 1] = toByte(g); out[o + 2] = toByte(b);
+        out[o + 3] = toByte(max(rimPen * 0.7, rimCore));
+      }
+    }
+    cfg.pixels = out;
+  }
+}
+
+function createSwatchCanvas(coat) {
+  const c = document.createElement("canvas");
+  c.width = c.height = DOT_SIZE;
+  const ctx = c.getContext("2d"), img = ctx.createImageData(DOT_SIZE, DOT_SIZE);
+  const { u, v, span, seed } = coat.swatch, rnd = createRng(seed), pData = coat.pixels, inv = 1 / (16 * 255);
+  for (let y = 0; y < DOT_SIZE; y++) {
+    for (let x = 0; x < DOT_SIZE; x++) {
+      let r = 0, g = 0, b = 0;
+      for (let sy = 0; sy < 4; sy++) {
+        for (let sx = 0; sx < 4; sx++) {
+          const uu = wrap01(u + ((x + (sx + 0.5) * 0.25) / DOT_SIZE) * span);
+          const vv = wrap01(v + ((y + (sy + 0.5) * 0.25) / DOT_SIZE) * span);
+          const po = ((((vv * COAT_SIZE) | 0) & COAT_MASK) * COAT_SIZE + (((uu * COAT_SIZE) | 0) & COAT_MASK)) * 4;
+          r += pData[po]; g += pData[po + 1]; b += pData[po + 2];
+        }
+      }
+      const grain = 0.88 + 0.24 * rnd(), o = (y * DOT_SIZE + x) * 4;
+      img.data[o] = toByte(sqrt(clamp01(r * inv * grain)));
+      img.data[o + 1] = toByte(sqrt(clamp01(g * inv * grain)));
+      img.data[o + 2] = toByte(sqrt(clamp01(b * inv * grain)));
+      img.data[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+const VERT_SRC = `attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+const FRAG_SRC = `
+precision highp float;
+#define LIN_STEPS ${LIN_STEPS}
+#define BIN_STEPS ${BIN_STEPS}
+
+uniform sampler2D uFurTex, uClumpTex, uCoatTex, uGroomTex;
+uniform vec2 uRes, uGroomInvSize;
+uniform float uFurUvPerPx, uCoatUvPerPx, uDensity, uClumpAo;
+uniform float uFlow, uFlowPxScale, uTime, uWindStrength, uWindSpeed, uSheenStr;
+
+void main() {
+  vec2 px = gl_FragCoord.xy;
+  vec4 cl1 = texture2D(uClumpTex, px * (1.0 / 239.0));
+  vec2 rPx = vec2(0.7986 * px.x - 0.6018 * px.y, 0.6018 * px.x + 0.7986 * px.y);
+  vec4 cl2 = texture2D(uClumpTex, rPx * (1.0 / 389.0) + vec2(0.41, 0.73));
+  vec4 clS = (cl1 + cl2) * 0.5;
+  float localDensity = uDensity * (0.82 + 0.30 * clS.r);
+
+  vec4 gTex = texture2D(uGroomTex, px * uGroomInvSize);
+  vec2 brushDir = (gTex.rg - 0.5) * 2.0 * gTex.a;
+  float wWave = sin(uTime * uWindSpeed - (px.x * 0.0055 + px.y * 0.0032));
+  float wGust = 0.55 + 0.45 * sin(uTime * (uWindSpeed * 0.43) + px.x * 0.0021);
+  vec2 wind = vec2(0.88, -0.47) * (wWave * wGust * uWindStrength);
+
+  vec2 groom = vec2(0.58, 0.30) * uFlow + brushDir * 0.58 + wind;
+  vec2 groomUv = groom * (uFlowPxScale * uFurUvPerPx);
+  vec2 baseUv = px * uFurUvPerPx + (clS.gb - 0.5) * 0.07;
+
+  float hStart = min(0.95, uDensity * 1.12);
+  float hStep = (hStart - 0.04) / float(LIN_STEPS - 1);
+  float hHi = hStart + hStep, hLo = 0.0, tHi = 0.0, tLo = 0.0, prevH = hHi, prevT = 0.0;
+  vec4 bestS = vec4(0.0, 0.5, 0.5, 0.5);
+  bool found = false;
+
+  for (int i = 0; i < LIN_STEPS; i++) {
+    if (!found) {
+      float h = hStart - float(i) * hStep;
+      vec4 s = texture2D(uFurTex, baseUv - groomUv * (h * h));
+      float ht = s.r * localDensity;
+      if (ht >= h) { found = true; hHi = prevH; tHi = prevT; hLo = h; tLo = ht; bestS = s; }
+      prevH = h; prevT = ht;
+    }
+  }
+  for (int i = 0; i < BIN_STEPS; i++) {
+    if (found) {
+      float mid = 0.5 * (hHi + hLo);
+      vec4 sm = texture2D(uFurTex, baseUv - groomUv * (mid * mid));
+      float hm = sm.r * localDensity;
+      if (hm >= mid) { hLo = mid; tLo = hm; bestS = sm; } else { hHi = mid; tHi = hm; }
+    }
+  }
+  float hitH = 0.0;
+  if (found) {
+    float d0 = max(0.0, hHi - tHi), d1 = max(0.0, tLo - hLo);
+    hitH = clamp(hHi + (hLo - hHi) * (d0 / max(d0 + d1, 0.0001)), 0.0, 1.0);
+  }
+
+  vec2 coatPx = px - groom * (uFlowPxScale * hitH * hitH * 0.60) + (bestS.g - 0.5) * 9.0;
+  vec2 coatUv = (coatPx - uRes * 0.5) * uCoatUvPerPx + 0.5 + (clS.gb - 0.5) * 0.06;
+  vec4 coat = texture2D(uCoatTex, coatUv);
+  vec3 col = coat.rgb;
+  float spot = coat.a;
+
+  col *= 0.82 + 0.34 * mix(0.5, bestS.g, smoothstep(0.0, 0.18, hitH));
+  float ao = mix(0.14, 1.0, hitH * (1.30 - 0.30 * hitH)) * mix(1.0, clS.a, uClumpAo);
+
+  const vec3 lightA = vec3(-0.46108, 0.66156, 0.59139);
+  const vec3 lightB = vec3(0.62313, -0.58293, 0.52263);
+  const vec3 halfA  = vec3(-0.25845, 0.37082, 0.89202);
+
+  vec2 coneN = (bestS.ba - 0.5) * 2.0;
+  vec3 hairN = normalize(vec3(coneN * 0.48, 1.0));
+  float ndl = dot(hairN, lightA) * 0.5 + 0.5;
+  float fill = clamp(dot(hairN, lightB) * 0.5 + 0.5, 0.0, 1.0);
+
+  float tip = smoothstep(0.05, 0.90, hitH);
+  vec3 T = normalize(vec3(groom + vec2(0.001), 0.16));
+  float th = dot(T, halfA);
+  float s2 = max(0.0, 1.0 - th * th), s4 = s2 * s2, s8 = s4 * s4;
+  float sheen = s8 * s8 * s2 * tip * uSheenStr * mix(1.0, 0.30, spot);
+  vec3 sheenTint = mix(col * 1.4, vec3(1.0, 0.96, 0.90), 0.30);
+
+  vec3 lit = (col * (vec3(0.14, 0.15, 0.17) * fill + vec3(1.42, 1.38, 1.32) * (ndl * ndl)) + sheenTint * sheen) * ao;
+  vec3 mapped = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
+  gl_FragColor = vec4(sqrt(clamp(mapped, 0.0, 1.0)), 1.0);
+}`;
+
+const furData = createFurTex();
+const clumpData = createClumpTex();
+bakeAllCoats(COATS);
+
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl", {
+  antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance"
+});
+if (!gl) throw new Error("WebGL1 not supported");
+
+let activeCoat = COATS[0], gw = 1, gh = 1, bufW = 1, bufH = 1, ptrScaleX = 1, ptrScaleY = 1, activeDpr = 1;
+let groomData = new Uint8Array(4), groomU32 = new Uint32Array(groomData.buffer), groomSub = new Uint8Array(0);
+let dirtyX0 = 0, dirtyY0 = 0, dirtyX1 = 0, dirtyY1 = 0, groomDirty = false;
+let loc = {}, coatTex, groomTex;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const e = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error(e); }
+  return s;
+}
+
+function uploadTex(unit, tex, w, h, data, wrap, minFilter, mipmap) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, minFilter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  if (mipmap) gl.generateMipmap(gl.TEXTURE_2D);
+}
+
+const createTex = (unit, w, h, data, wrap, minFilter, mipmap) => {
+  const tex = gl.createTexture();
+  uploadTex(unit, tex, w, h, data, wrap, minFilter, mipmap);
+  return tex;
+};
+
+const syncViewport = () => {
+  gl.viewport(0, 0, bufW, bufH);
+  gl.uniform2f(loc.uRes, bufW, bufH);
+  gl.uniform2f(loc.uGroomInvSize, 1 / (gw * BRUSH.cellPx), 1 / (gh * BRUSH.cellPx));
+};
+
+function initGL() {
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VERT_SRC));
+  gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FRAG_SRC));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, "aPos");
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  loc = {};
+  const uLoc = name => (loc[name] = gl.getUniformLocation(prog, name));
+  ["uFurTex", "uClumpTex", "uCoatTex", "uGroomTex"].forEach((name, unit) => gl.uniform1i(uLoc(name), unit));
+  for (const name in FUR_UNIFORMS) gl.uniform1f(uLoc(name), FUR_UNIFORMS[name]);
+  gl.uniform1f(uLoc("uSheenStr"), activeCoat.sheen);
+  uLoc("uRes"); uLoc("uGroomInvSize"); uLoc("uTime");
+
+  createTex(0, FUR_SIZE, FUR_SIZE, furData, gl.REPEAT, gl.LINEAR, false);
+  createTex(1, CLUMP_SIZE, CLUMP_SIZE, clumpData, gl.REPEAT, gl.LINEAR, false);
+  coatTex = createTex(2, COAT_SIZE, COAT_SIZE, activeCoat.pixels, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR, true);
+  groomTex = createTex(3, gw, gh, groomData, gl.CLAMP_TO_EDGE, gl.LINEAR, false);
+  groomDirty = false;
+  syncViewport();
+}
+
+function markDirty(x0, y0, x1, y1) {
+  if (!groomDirty) { dirtyX0 = x0; dirtyY0 = y0; dirtyX1 = x1; dirtyY1 = y1; groomDirty = true; }
+  else { dirtyX0 = min(dirtyX0, x0); dirtyY0 = min(dirtyY0, y0); dirtyX1 = max(dirtyX1, x1); dirtyY1 = max(dirtyY1, y1); }
+}
+
+function uploadGroom() {
+  if (!groomDirty) return;
+  const w = dirtyX1 - dirtyX0 + 1, h = dirtyY1 - dirtyY0 + 1;
+  let srcData;
+  if (w === gw) {
+    srcData = groomData.subarray(dirtyY0 * gw * 4, (dirtyY1 + 1) * gw * 4);
+  } else {
+    const need = w * h * 4, rowBytes = w * 4;
+    if (groomSub.length < need) groomSub = new Uint8Array(need);
+    for (let r = 0; r < h; r++) {
+      const src = ((dirtyY0 + r) * gw + dirtyX0) * 4;
+      groomSub.set(groomData.subarray(src, src + rowBytes), r * rowBytes);
+    }
+    srcData = groomSub.subarray(0, need);
+  }
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, groomTex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, dirtyX0, dirtyY0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, srcData);
+  groomDirty = false;
+}
+
+function resize() {
+  const cssW = max(1, window.innerWidth | 0), cssH = max(1, window.innerHeight | 0);
+  activeDpr = min(MAX_DPR, max(1, window.devicePixelRatio || 1));
+  bufW = max(1, round(cssW * activeDpr)); bufH = max(1, round(cssH * activeDpr));
+  canvas.width = bufW; canvas.height = bufH;
+  ptrScaleX = bufW / cssW; ptrScaleY = bufH / cssH;
+
+  const ngw = max(8, ceil(bufW / BRUSH.cellPx)), ngh = max(8, ceil(bufH / BRUSH.cellPx));
+  if (ngw !== gw || ngh !== gh) {
+    const next = new Uint8Array(ngw * ngh * 4), nextU32 = new Uint32Array(next.buffer);
+    nextU32.fill(GROOM_CLEAR);
+    if (groomData.length === gw * gh * 4 && gw > 1) {
+      const cw = min(gw, ngw) * 4, ch = min(gh, ngh);
+      for (let r = 0; r < ch; r++) {
+        const src = (gh - 1 - r) * gw * 4;
+        next.set(groomData.subarray(src, src + cw), (ngh - 1 - r) * ngw * 4);
+      }
+    }
+    groomData = next; groomU32 = nextU32; gw = ngw; gh = ngh;
+    gl.deleteTexture(groomTex);
+    groomTex = createTex(3, gw, gh, groomData, gl.CLAMP_TO_EDGE, gl.LINEAR, false);
+    groomDirty = false;
+  }
+  syncViewport();
+}
+
+function splat(bufX, bufYFromTop, dx, dy) {
+  const radCells = (BRUSH.radiusPx * activeDpr) / BRUSH.cellPx, radSq = radCells * radCells, invSig = -1 / (radSq * 0.36);
+  const cx = bufX / BRUSH.cellPx, cy = (bufH - bufYFromTop) / BRUSH.cellPx;
+  const x0 = max(0, floor(cx - radCells)), x1 = min(gw - 1, ceil(cx + radCells));
+  const y0 = max(0, floor(cy - radCells)), y1 = min(gh - 1, ceil(cy + radCells));
+  if (x0 > x1 || y0 > y1) return;
+  for (let py = y0; py <= y1; py++) {
+    const ddy = py - cy, row = py * gw;
+    for (let px = x0; px <= x1; px++) {
+      const ddx = px - cx, d2 = ddx * ddx + ddy * ddy;
+      if (d2 > radSq) continue;
+      const w = exp(d2 * invSig) * BRUSH.strength, o = (row + px) * 4, cs = groomData[o + 3] / 255;
+      const ox = cs > 0.01 ? (groomData[o] - 128) / 127 : dx;
+      const oy = cs > 0.01 ? (groomData[o + 1] - 128) / 127 : dy;
+      const nx = ox * (1 - w) + dx * w, ny = oy * (1 - w) + dy * w;
+      const invL = 127 / (sqrt(nx * nx + ny * ny) || 1);
+      groomData[o] = (nx * invL + 128.5) | 0;
+      groomData[o + 1] = (ny * invL + 128.5) | 0;
+      groomData[o + 3] = (min(1, cs + w * 0.85) * 255 + 0.5) | 0;
+    }
+  }
+  markDirty(x0, y0, x1, y1);
+}
+
+initGL();
+resize();
+
+const dockEl = document.getElementById("dock");
+let activeBtn = null;
+COATS.forEach((coat, idx) => {
+  const btn = document.createElement("button");
+  btn.className = idx === 0 ? "dot active" : "dot";
+  btn.setAttribute("aria-label", coat.name);
+  btn.appendChild(createSwatchCanvas(coat));
+  if (idx === 0) activeBtn = btn;
+  btn.addEventListener("click", () => {
+    if (activeCoat === coat) return;
+    activeBtn.classList.remove("active"); btn.classList.add("active");
+    activeBtn = btn; activeCoat = coat;
+    groomU32.fill(GROOM_CLEAR); markDirty(0, 0, gw - 1, gh - 1);
+    uploadTex(2, coatTex, COAT_SIZE, COAT_SIZE, coat.pixels, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR, true);
+    gl.uniform1f(loc.uSheenStr, coat.sheen);
+  });
+  dockEl.appendChild(btn);
+});
+
+let isDown = false, prevX = 0, prevY = 0, ptrId = -1;
+const endPointer = e => { if (e.pointerId === ptrId) { isDown = false; ptrId = -1; } };
+canvas.addEventListener("pointerdown", e => {
+  isDown = true; ptrId = e.pointerId; prevX = e.clientX; prevY = e.clientY;
+  canvas.setPointerCapture?.(e.pointerId);
+});
+canvas.addEventListener("pointermove", e => {
+  if (!isDown || e.pointerId !== ptrId) return;
+  const dx = e.clientX - prevX, dy = -(e.clientY - prevY), d = sqrt(dx * dx + dy * dy);
+  if (d <= 1.5) return;
+  const ndx = dx / d, ndy = dy / d, steps = max(1, min(20, ceil(d / 18)));
+  for (let s = 1; s <= steps; s++) {
+    const t = s / steps;
+    splat((prevX + (e.clientX - prevX) * t) * ptrScaleX, (prevY + (e.clientY - prevY) * t) * ptrScaleY, ndx, ndy);
+  }
+  prevX = e.clientX; prevY = e.clientY;
+});
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
+
+const t0 = performance.now();
+let rafId = 0, contextLost = false;
+function frame(now) {
+  if (contextLost) return;
+  rafId = requestAnimationFrame(frame);
+  if (document.hidden) return;
+  uploadGroom();
+  gl.uniform1f(loc.uTime, (now - t0) * 0.001);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); contextLost = true; cancelAnimationFrame(rafId); rafId = 0; });
+canvas.addEventListener("webglcontextrestored", () => { contextLost = false; initGL(); rafId = requestAnimationFrame(frame); });
+window.addEventListener("resize", resize);
+rafId = requestAnimationFrame(frame);
+</script>
+</body>
+</html>
