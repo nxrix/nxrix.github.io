@@ -3,10 +3,6 @@ layout: default
 title: "Home"
 ---
 
-<div style="display:flex;justify-content:center;margin-bottom:calc(16px + 1rem)">
-  <h2 id="time" style="font-weight:900;transform:scale(1.25,1)"></h2>
-</div>
-
 <div style="height:150px;display:flex;justify-content:center;align-items:center;margin-bottom:calc(16px + 1rem)">
   <iframe src="https://nxrix.github.io/vc/f4.html" frameborder="0" style="width:100%;height:100%;position:relative;background:transparent;border-radius:16px"></iframe>
   <h2 id="time" style="position:absolute;font-weight:900;transform:scale(1.25,1)"></h2>
