@@ -44,7 +44,7 @@ try {
   const gl = c.getContext("webgl");
   if (gl) {
     gl.getExtension("WEBGL_lose_context")?.loseContext();
-    iframe.src = "https://nxrix.github.io/vc/f4.html?v=0";
+    iframe.src = "/vc/f4.html?v=0";
   }
 } catch {}
 </script>
