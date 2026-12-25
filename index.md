@@ -3,9 +3,9 @@ layout: default
 title: "Home"
 ---
 
-<div style="height:150px;display:flex;justify-content:center;align-items:center;margin-bottom:calc(16px + 1rem)">
-  <iframe src="https://nxrix.github.io/vc/f4.html" frameborder="0" style="width:100%;height:100%;position:relative;background:transparent;border-radius:16px;opacity:0;transition:opacity 0.5s ease" onload="this.style.opacity=1"></iframe>
-  <h2 id="time" style="color:#fff;position:absolute;font-weight:900;transform:scale(1.25,1);pointer-events:none"></h2>
+<div style="position:relative;height:150px;display:flex;justify-content:center;align-items:center;margin-bottom:calc(16px + 1rem)">
+  <iframe id="iframe" style="width:100%;height:100%;border:0;color-scheme:normal;position:relative;background:transparent;border-radius:16px;opacity:0;pointer-events:none;transition:opacity 0.5s ease"></iframe>
+  <h2 id="time" style="position:absolute;z-index:1;margin:0;font-weight:900;font-variant-numeric:tabular-nums;transform:scale(1.25,1);pointer-events:none"></h2>
 </div>
 
 # Home
@@ -38,4 +38,13 @@ const update = () => {
   requestAnimationFrame(update);
 };
 update();
+
+try {
+  const c = document.createElement("canvas");
+  const gl = c.getContext("webgl");
+  if (gl) {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    iframe.src = "https://nxrix.github.io/vc/f4.html?v=0";
+  }
+} catch {}
 </script>
