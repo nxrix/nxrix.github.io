@@ -343,7 +343,7 @@ function bakeCoat(cfg) {
   return out;
 }
 
-const VERT_SRC = `attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+const VERT_SRC = `attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0, 1); }`;
 const FRAG_SRC = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -392,19 +392,31 @@ void main() {
   vec3 T = normalize(vec3(groom + vec2(0.001), 0.16));
   float th = dot(T, vec3(-0.25845, 0.37082, 0.89202)), s2 = max(0.0, 1.0 - th * th), s4 = s2 * s2, s8 = s4 * s4;
   float sheen = s8 * s8 * s2 * smoothstep(0.05, 0.90, hitH) * uSheenStr * mix(1.0, 0.30, coat.a);
-  vec3 lit = (col * (vec3(0.14, 0.15, 0.17) * fill + vec3(1.42, 1.38, 1.32) * (ndl * ndl)) + mix(col * 1.4, vec3(1.0, 0.96, 0.90), 0.30) * sheen) * ao;
+  vec3 lit = (col * (vec3(0.14, 0.15, 0.17) * fill + vec3(1.42, 1.38, 1.32) * (ndl * ndl)) + mix(col * 1.4, vec3(1, 0.96, 0.90), 0.30) * sheen) * ao;
   vec3 mapped = (lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14);
-  gl_FragColor = vec4(sqrt(clamp(mapped, 0.0, 1.0)), 1.0);
+  gl_FragColor = vec4(sqrt(clamp(mapped, 0.0, 1.0)),1);
 }`;
 
-const furData = createFurTex(), clumpData = createClumpTex(), coatPixels = bakeCoat(COAT);
 const canvas = document.getElementById("gl");
+const setBanner = (on) => {
+  canvas.style.display = on ? "" : "none";
+  try {
+    const f = window.frameElement;
+    if (!f) return;
+    f.style.opacity = on ? "1" : "0";
+    f.style.pointerEvents = on ? "" : "none";
+    const t = window.parent.document.getElementById("time");
+    if (t) t.style.color = on ? "#fff" : "";
+  } catch {}
+};
+
 const gl = canvas.getContext("webgl", { antialias: false, alpha: true, depth: false, stencil: false, powerPreference: "high-performance" });
-if (!gl) throw new Error("WebGL1 not supported");
+if (!gl) { setBanner(false); throw new Error("WebGL1 not supported"); }
+const furData = createFurTex(), clumpData = createClumpTex(), coatPixels = bakeCoat(COAT);
 
 let gw = 1, gh = 1, bufW = 1, bufH = 1, ptrScaleX = 1, ptrScaleY = 1, activeDpr = 1;
 let groomData = new Uint8Array(4), groomSub = new Uint8Array(0), dirtyX0 = 0, dirtyY0 = 0, dirtyX1 = 0, dirtyY1 = 0, groomDirty = false;
-let loc = {}, groomTex;
+let loc = {}, groomTex, rafId = 0, contextLost = false, shown = false;
 
 function compileShader(type, src) {
   const s = gl.createShader(type);
@@ -431,7 +443,9 @@ function initGL() {
   const prog = gl.createProgram();
   gl.attachShader(prog, compileShader(gl.VERTEX_SHADER, VERT_SRC));
   gl.attachShader(prog, compileShader(gl.FRAGMENT_SHADER, FRAG_SRC));
-  gl.linkProgram(prog); gl.useProgram(prog);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const aPos = gl.getAttribLocation(prog, "aPos");
@@ -469,6 +483,7 @@ function uploadGroom() {
   groomDirty = false;
 }
 function resize() {
+  if (contextLost) return;
   const cssW = max(1, window.innerWidth | 0), cssH = max(1, window.innerHeight | 0);
   activeDpr = min(MAX_DPR, max(1, window.devicePixelRatio || 1));
   bufW = max(1, round(cssW * activeDpr)); bufH = max(1, round(cssH * activeDpr));
@@ -509,7 +524,7 @@ function splat(bufX, bufYFromTop, dx, dy) {
   markDirty(x0, y0, x1, y1);
 }
 
-initGL(); resize();
+try { initGL(); resize(); } catch (e) { setBanner(false); throw e; }
 
 let isDown = false, prevX = 0, prevY = 0, ptrId = -1;
 const endPointer = e => { if (e.pointerId === ptrId) { isDown = false; ptrId = -1; } };
@@ -525,7 +540,6 @@ canvas.addEventListener("pointermove", e => {
 canvas.addEventListener("pointerup", endPointer); canvas.addEventListener("pointercancel", endPointer);
 
 const t0 = performance.now();
-let rafId = 0, contextLost = false;
 function frame(now) {
   if (contextLost) return;
   rafId = requestAnimationFrame(frame);
@@ -533,9 +547,22 @@ function frame(now) {
   uploadGroom();
   gl.uniform1f(loc.uTime, (now - t0) * 0.001);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (!shown && !gl.isContextLost()) { shown = true; setBanner(true); }
 }
-canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); contextLost = true; cancelAnimationFrame(rafId); rafId = 0; });
-canvas.addEventListener("webglcontextrestored", () => { contextLost = false; initGL(); rafId = requestAnimationFrame(frame); });
+canvas.addEventListener("webglcontextlost", e => {
+  e.preventDefault();
+  contextLost = true;
+  shown = false;
+  cancelAnimationFrame(rafId);
+  rafId = 0;
+  setBanner(false);
+});
+canvas.addEventListener("webglcontextrestored", () => {
+  contextLost = false;
+  shown = false;
+  try { initGL(); resize(); if (!rafId) rafId = requestAnimationFrame(frame); }
+  catch { setBanner(false); }
+});
 window.addEventListener("resize", resize);
 rafId = requestAnimationFrame(frame);
 </script>
